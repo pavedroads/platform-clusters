@@ -6,6 +6,8 @@ Three clusters and an approval machine, built from Git. What it promises, and ho
 
 *Its source is [clusters.drawio](docs/drawings/clusters.drawio), and [this is how to change it](https://pavedroads.github.io/company-handbook/do/change-a-drawing/).*
 
+What is the link? A line that each of the two clusters with apps opens to the platform cluster, and keeps open. The orders of OpenRiti come back over it, so nothing has to reach into those two from outside.
+
 Which namespace is it? Pave runs in `pave`, its cell maker in `flux-system`, OpenRiti and the portal in `openriti-control-plane`, and the agents in `agents` and `agent-tasks`.
 
 Everything that has to run before the first app can: one cluster for the platform itself, one for development and staging, one for production. Beside them stand our own stores of images and files, and one door for every name. On its own machine, out of reach of all three, a yes becomes a signature.
