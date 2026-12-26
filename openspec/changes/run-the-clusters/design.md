@@ -4,6 +4,10 @@
 
 The demo runs in two virtual machines on one computer. On 25 December both stood behind their walls. In the first the three clusters ran, with OpenRiti v1.4.0-m.4 and its links. Two versions of an app shared 1,000 calls for each step as asked: none was lost or sent twice, and the figures held every one.
 
+![One machine holds three clusters: one for the platform, one for development and staging, and one for production with the apps that customers use. A second machine, which no cluster can reach, takes each yes and signs a permit. The apps go on when the platform is down.](../../../docs/drawings/clusters.png)
+
+![People reach every page through one outer door. It sends the name that begins with approve to the approval machine, and all others to the inner door. One cluster reaches another only through that inner door. No cluster can reach the approval machine, and GitHub never calls in.](../../../docs/drawings/network.png)
+
 ## Goals / Non-Goals
 
 - **Goals:** the same objects and locks as at work.

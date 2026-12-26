@@ -8,7 +8,7 @@ Three Kubernetes clusters, split by how much we trust them: what each holds, wha
 
 ### Requirement: Split by trust
 
-The platform cluster SHALL hold Pave with the key service of its App, the sign-in, OpenRiti, the lines and figures of all apps and the door to the agents' models, and be guarded like production. Non-production SHALL hold development, previews, staging and the agents' workspaces, with test data only. Production SHALL hold only production. Each environment has its own secret store, and a cell for each app with a limit for all that it takes.
+The platform cluster SHALL hold Pave with the key service of its App, the sign-in, OpenRiti, the lines and figures of all apps, the agents' workspaces and the door to their models, and be guarded like production. Non-production SHALL hold development, previews and staging, with test data only. Production SHALL hold only production. Each environment has its own secret store, and a cell for each app with a limit for all that it takes.
 
 #### Scenario: Staging asks for a password of production
 
@@ -69,3 +69,17 @@ Copies of data SHALL stand outside the cluster they come from. It can add one, n
 
 - **WHEN** somebody who controls the production cluster tries to delete the copies of payouts
 - **THEN** the store refuses
+
+### Requirement: The README opens with the clusters
+
+The README SHALL open with a drawing of what runs in which cluster and on which machine. Below "What is where" a second one SHALL show who calls whom, and through which door. They SHALL name every cluster and every program of ours in `programs/`.
+
+#### Scenario: A new program without a box
+
+- **WHEN** Mateo adds a file to `programs/`, and no box in the drawing stands for it
+- **THEN** the check of the pull request fails, and names the file
+
+#### Scenario: Somebody new looks for the logs
+
+- **WHEN** Owen wants to know which cluster keeps the lines of production, and opens the README
+- **THEN** the first drawing shows it

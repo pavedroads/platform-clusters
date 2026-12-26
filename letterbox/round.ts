@@ -7,7 +7,7 @@ export type Settings = {
   pave: string                          // http://api.pavedroads.localhost:7080
   shelves: string                       // http://openbao.openbao.svc.cluster.local:8200
   passFor: (whom: 'pave' | 'shelves') => string      // the pod's own short pass. No password anywhere
-  key: string                           // the private half, PEM. It never leaves this cluster
+  key: string                           // the private half, PEM. Only this cluster has it, and the machine that made it
   permitKey?: string                    // the public half of the key for permits, PEM. Only production asks for permits
   since?: Date                          // when the program started
   say: (level: 'info' | 'warn' | 'error', text: string) => void

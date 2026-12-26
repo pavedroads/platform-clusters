@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The keys of the letterboxes, one pair for each environment. `./up letters` calls it. Safe to run again: a key that is there stays.
-# The private half goes into its own cluster and nowhere else. The public half belongs into letterbox/keys/, and from there into the command `pave`.
+# The private half stays on this machine and goes into its own cluster, and nowhere else: Pave never has it. The public half belongs into letterbox/keys/, and from there into the command `pave`.
 cd "$(dirname "$0")/.." || exit; . ./lib.sh
 [ -s rules/trust/permit.pub ] || { echo "rules/trust/permit.pub is missing: the letterbox of production could not check a permit"; exit 1; }
 for e in development staging production; do

@@ -2,7 +2,7 @@
 
 Brings a secret value to its shelf, without anybody reading it on the way.
 
-`pave secret set` seals the value on the laptop. Pave carries it and can't open it. The letterbox runs in the cluster where the value is needed, one for each environment. Every five seconds it asks Pave for letters, opens each with a key that never leaves its cluster, and puts the value on the shelf of that environment.
+`pave secret set` seals the value on the laptop. Pave carries it and can't open it. The letterbox runs in the cluster where the value is needed, one for each environment. Every five seconds it asks Pave for letters, opens each with a key that only this cluster and the machine that made it have, and puts the value on the shelf of that environment.
 
 In production it opens a letter only with a permit that the approval machine signed for exactly this value: this app, this secret, this sealed text, at most ten minutes ago. So whoever holds Pave can neither read a secret nor set one.
 
