@@ -23,7 +23,7 @@ test('a node never stands at its hard limit: Linux gives files back 32 MiB befor
   }
   box('docker-node.scope', String(5632 * MiB), true); box('docker-store.scope', String(256 * MiB), false); box('docker-free.scope', 'max', true)
   serve(t, slice, { SLICE: slice })
-  for (let i = 0; i < 100 && high('docker-node.scope') === 'max'; i++) await new Promise(done => setTimeout(done, 100))
+  for (let i = 0; i < 100 && high('docker-node.scope') !== String(5600 * MiB); i++) await new Promise(done => setTimeout(done, 100))      // until the number stands there: while the service writes it, the file is empty
   assert.equal(high('docker-node.scope'), String(5600 * MiB))
   assert.equal(high('docker-store.scope'), 'max', 'a box without pods is not ours')
   assert.equal(high('docker-free.scope'), 'max', 'without a hard limit there is nothing to stay below')
