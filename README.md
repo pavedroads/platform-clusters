@@ -2,6 +2,12 @@
 
 Three clusters and an approval machine, built from Git. What it promises, and how far it is: [the spec](openspec/changes/run-the-clusters/proposal.md), and [what is done and what is not](openspec/changes/run-the-clusters/tasks.md).
 
+![One machine holds three clusters: one for the platform, one for development and staging, and one for production with the apps that customers use. A second machine, which no cluster can reach, takes each yes and signs a permit. The apps go on when the platform is down.](docs/drawings/clusters.png)
+
+*Its source is [clusters.drawio](docs/drawings/clusters.drawio), and [this is how to change it](https://pavedroads.github.io/company-handbook/do/change-a-drawing/).*
+
+Which namespace is it? Pave runs in `pave`, its cell maker in `flux-system`, OpenRiti and the portal in `openriti-control-plane`, and the agents in `agents` and `agent-tasks`.
+
 Everything that has to run before the first app can: one cluster for the platform itself, one for development and staging, one for production. Beside them stand our own stores of images and files, and one door for every name. On its own machine, out of reach of all three, a yes becomes a signature.
 
 It is made for Platform. Nobody who writes an app needs it: they use the portal, or the command `pave`.
@@ -52,6 +58,10 @@ The last step, `rules`, switches the last check on: from then on only signed pro
 No computer for that? `npm ci && npm test` looks at every file here in about two minutes. It needs Linux with Git, Node 26, `jq` and an SSH client. The checks of the alarms and of the last check need Docker too.
 
 ## What is where
+
+![People reach every page through one outer door. It sends the name that begins with approve to the approval machine, and all others to the inner door. One cluster reaches another only through that inner door. No cluster can reach the approval machine, and GitHub never calls in.](docs/drawings/network.png)
+
+*Its source is [network.drawio](docs/drawings/network.drawio), and [this is how to change it](https://pavedroads.github.io/company-handbook/do/change-a-drawing/).*
 
 | Folder | What it is |
 |---|---|

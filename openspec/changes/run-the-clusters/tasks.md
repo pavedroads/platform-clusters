@@ -44,6 +44,7 @@ On the first day there is no Pave yet. Each of these steps is taken once, by han
   - Seen on 25 December: three environments on two clusters, each with a secret store of its own. Pave started again and had every record, and nobody could change anything through OpenRiti, asked 190 times as nine people. Open: one test that tries each published password, an account that `company-org` does not know, and a value of production in staging.
 - [ ] 3.4 The way in for a new secret value of production, as `platform-cli/secrets-and-short-access` needs it: sealed on the laptop, opened in production, and only with a permit from `pave-approval`, which comes with it through Pave and never stands in our store. The test sends one without a permit, one with an old permit and one whose permit was given for another value, is refused each time, and finds the value in no line and no record
   - Seen on 25 December in the clusters: without a permit, with one for another value, with one that had ended and with a value for another environment the letterbox refused, each time with a sentence. Three values came into production after a yes, and stood in no line. Open: one test that does all of it and searches for the value.
+- [x] 3.5 Draw the clusters, and who calls whom through which door, for the README. The check of `platform-workflows` compares both with `k3d/` and `programs/`. Seen on 26 December, by hand: it found nothing wrong, and with one more program it named the file.
 
 ## 4. Delivery
 
