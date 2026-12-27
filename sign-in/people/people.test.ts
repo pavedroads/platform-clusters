@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { Keycloak } from './keycloak.ts'
-import { APPROVAL, idle, OutList, readList } from './list.ts'
+import { APPROVAL, FORGOTTEN, OutList, readList, strayLines } from './list.ts'
 import { headOf, onCall, onlyANumber, type Said, tooMany, untar, whatOrgSays } from './org.ts'
 import { People } from './people.ts'
 import { codeAt, standIn } from './stand-in.ts'
@@ -74,8 +74,8 @@ test('nobody gets in with playedBy in a real team, a strange role or the number 
 
 test('Owen joins Checkout: a number without a team comes in, to ask for one', () => {
   const said = whatOrgSays(org({ 'a-real-account': 4711, 'a-second-account': { number: 87654321, person: 'A-Real-Account' } }, team('checkout', { 'owen-price': 'engineer' })), read)
-  assert.deepEqual(said.people.get('a-real-account'), { name: 'a-real-account', invented: false, number: '4711', person: 'a-real-account', plays: [], groups: ['everyone', 'me-a-real-account'], away: false })
-  assert.equal(said.people.get('a-second-account')!.person, 'a-real-account', 'two accounts, one person')
+  assert.deepEqual(said.people.get('a-real-account'), { name: 'a-real-account', invented: false, number: '4711', plays: [], groups: ['everyone', 'me-a-real-account'], away: false })
+  assert.equal(said.people.get('a-second-account')!.first, '4711', 'two accounts, one person')
   assert.deepEqual([...said.people.values()].filter(onlyANumber).map(p => p.name), ['a-real-account', 'a-second-account'])
 })
 
@@ -209,21 +209,21 @@ async function fake(t: any) {
 
 const calls = generateKeyPairSync('ed25519'), KEYS = { keys: [{ ...calls.publicKey.export({ format: 'jwk' }), kid: 'calls', alg: 'EdDSA' }] }
 const b = (data: any) => Buffer.from(JSON.stringify(data)).toString('base64url')
-/** A paper of the approval service: the whole list of those who are out. */
-const paper = (more: object = {}, typ = 'people-out+jwt') => { const now = Math.floor(Date.now() / 1000), p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', serial: 1, out: {}, ...more })}`; return `${p}.${sign(null, Buffer.from(p), calls.privateKey).toString('base64url')}` }
+/** A paper of the approval service: the whole list of those who are out. It has sent every list with a smaller number. */
+const paper = (more: any = {}, typ = 'people-out+jwt') => { const now = Math.floor(Date.now() / 1000), after = Array.from({ length: Number(more.serial ?? 1) || 0 }, (_, n) => n), p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', serial: 1, after, out: {}, asks: [], ...more })}`; return `${p}.${sign(null, Buffer.from(p), calls.privateKey).toString('base64url')}` }
 
 /** The whole program but for its door, on these stand-ins. `f.org` is what company-org says now. */
 async function program(t: any, first: Said) {
-  const f = await fake(t), said: string[] = [], now = { org: first as Said | Error, agreed: '' }
+  const f = await fake(t), said: string[] = [], now = { org: first as Said | Error, agreed: '', slow: Promise.resolve() }
   let n = 0, had: unknown
   const read = async () => { if (now.org instanceof Error) throw now.org; return now.org }
-  const begin = (keycloak = f.keycloak) => new People({ keycloak, list: new OutList(f.address, f.file), org: { head: async () => { await read(); if (had !== now.org) n++; had = now.org; return String(n) }, said: read }, agreed: () => now.agreed, signers: () => KEYS, say: (_, text) => { said.push(text) } })
+  const begin = (keycloak = f.keycloak) => new People({ keycloak, list: new OutList(f.address, f.file), org: { head: async () => { await read(); if (had !== now.org) n++; had = now.org; return String(n) }, said: async () => { const files = await read(); await now.slow; return files } }, agreed: () => now.agreed, signers: () => KEYS, say: (_, text) => { said.push(text) } })
   const who = (...names: string[]) => names.map(name => `${name} ${f.user(name)?.enabled ? 'in' : 'out'}`).join(', ')
   let serial = 0
   const it = {
     ...f, now, said, begin, people: begin(), who,
     /** The approval service sends a new list. */
-    list: f.list, tell: (out: string[] | Record<string, string>, ...asks: string[]) => it.people.take(paper({ serial: ++serial, out: Array.isArray(out) ? Object.fromEntries(out.map(one => [one, 'T by amara-mensah'])) : out, ...(asks.length ? { asks } : {}) })),
+    list: f.list, tell: (out: string[] | Record<string, string>, ...asks: string[]) => it.people.take(paper({ serial: ++serial, out: Array.isArray(out) ? Object.fromEntries(out.map(one => [one, 'T by amara-mensah'])) : out, asks })),
   }
   await it.people.look()
   return it
@@ -268,17 +268,95 @@ test('whoever is on the list of the approval service stays out, whatever their l
   assert.equal(f.user('a-real-account').federatedIdentities[0].userId, '4711')
 })
 
+test('there are more accounts than Keycloak gives at once', async t => {
+  const f = await program(t, whatOrgSays(org(Object.fromEntries(Array.from({ length: 150 }, (_, n) => [`real-${n}`, 1000 + n])), checkout, security), read))
+  assert.deepEqual([(await f.tell(['1149'], '1149'))[0], f.who('real-148', 'real-149')], [200, 'real-148 in, real-149 out'])
+})
+
 test('an older list never replaces a newer one, and the same one twice does nothing', async t => {
   const f = await program(t, whatOrgSays(org({}, checkout, security), read)), list = (serial: number, ...out: string[]) => paper({ serial, out: Object.fromEntries(out.map(who => [who, 'T by amara-mensah'])) }), newer = list(20, 'owen-price')
   assert.deepEqual(await Promise.all([f.people.take(newer), f.people.take(newer)]).then(all => all.map(([code]) => code)), [200, 200], 'Pave brings a paper again when it heard no answer')
   const { version } = f.list
   assert.deepEqual([(await f.people.take(newer))[0], f.list.version], [200, version], 'nothing is written twice')
-  assert.match(JSON.stringify(await f.people.take(list(19))), /^\[410,.*this list, 19, does not follow the one that counts, 20\. .*Compare its page with people-out first/)
+  assert.deepEqual(await f.people.take(list(19)), [410, { error: 'this list, 19, is older than the one that counts, 20' }])
   assert.deepEqual([(await f.begin().take(list(19, 'yuki-tanaka')))[0], f.who('owen-price', 'yuki-tanaka')], [410, 'owen-price out, yuki-tanaka in'], 'also after the program began anew')
-  assert.equal((await f.people.take(list(20, 'yuki-tanaka')))[0], 410, 'the approval service came back from an older copy, and gives this number to another list')
-  f.list.lines[APPROVAL] = f.list.lines[APPROVAL]!.replace('20', '0'); f.list.version++
-  assert.deepEqual([(await f.people.take(list(20, 'yuki-tanaka')))[0], f.who('yuki-tanaka')], [200, 'yuki-tanaka out'], 'somebody has compared the two')
-  assert.equal((await f.people.take(list(21)))[0], 200)
+})
+
+test('the approval service comes back from an older copy of its memory, or with none: whoever it has forgotten stays out', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)), T = 'T by amara-mensah', send = (serial: number, after: number[], ...out: string[]) => f.people.take(paper({ serial, after, out: Object.fromEntries(out.map(who => [who, T])), asks: out }))
+  await send(10, [], '4711', 'ben-whitfield')
+  // It sent 10, and then a copy of that day comes back. Meanwhile the sign-in has 20.
+  f.list.lines['yuki-tanaka'] = 'by hand'; await send(20, [10], '4711', 'owen-price', 'yuki-tanaka'); f.said.length = 0
+  assert.equal((await send(30, [10], '4711', 'sofia-marques'))[0], 200, 'its number comes from the clock, so its list counts at once')
+  assert.equal(f.who('a-real-account', 'sofia-marques', 'owen-price', 'yuki-tanaka', 'ben-whitfield'), 'a-real-account out, sofia-marques out, owen-price out, yuki-tanaka out, ben-whitfield out')
+  assert.deepEqual(Object.keys(f.list.lines), [APPROVAL, 'yuki-tanaka', 'owen-price']); assert.equal(f.list.lines['owen-price'], `${T}. ${FORGOTTEN}`); assert.equal(f.list.lines['yuki-tanaka'], 'by hand')
+  assert.ok(f.said.includes(`owen-price stays out by a line by hand. ${FORGOTTEN}`), f.said.join('\n'))
+  await f.people.look()
+  assert.equal(f.who('ben-whitfield', 'owen-price'), 'ben-whitfield in, owen-price out', 'two people let Ben in again, and 20 said so already')
+  assert.deepEqual(f.people.state.problems, [`people-out: owen-price stays out. ${T}. ${FORGOTTEN}. So put them out on its page once more, or let them in by hand`])
+  // The next one follows the last. An empty memory has sent nothing before, and somebody can have written the first list by hand.
+  await send(31, [30]); await f.people.look()
+  assert.equal(f.who('a-real-account', 'sofia-marques', 'owen-price'), 'a-real-account in, sofia-marques in, owen-price out')
+  // An empty memory hears "that was not me" about somebody whom Security had put out: this ends in a moment, and the older reason does not.
+  await send(32, [31], '4711'); await f.people.take(paper({ serial: 33, after: [0], out: { 4711: 'U by a-real-account' }, asks: ['4711'] }))
+  assert.equal((await send(34, [33]))[0], 200); await f.people.look(); assert.equal(f.who('a-real-account'), 'a-real-account out'); assert.equal(f.list.lines[4711], `${T}. ${FORGOTTEN}`); delete f.list.lines[4711]
+  await send(35, [34], '4711'); await send(40, [0]); f.list.lines[APPROVAL] = `{"out": {"sofia-marques": "${T}"}}`; await send(41, [0, 40]); await f.people.look()
+  assert.equal(f.who('a-real-account', 'sofia-marques'), 'a-real-account out, sofia-marques out')
+})
+test('the list here comes back from an older copy: the approval service knows that one, so whoever it has let in since then comes in', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)), T = 'T by amara-mensah', send = (serial: number, after: number[], ...out: string[]) => f.people.take(paper({ serial, after, out: Object.fromEntries(out.map(who => [who, T])) }))
+  await send(10, [0], '4711'); const copy = { ...f.list.lines }
+  await send(20, [10]); await send(30, [20]); f.list.lines = copy; f.list.version++; await send(40, [30]); await f.people.look()
+  assert.deepEqual([Object.keys(f.list.lines), f.who('a-real-account')], [[APPROVAL], 'a-real-account in'])
+})
+
+test('a second account of somebody who is out stays out by the word in company-org, also before the approval service has read it', async t => {
+  const says = (second: unknown) => whatOrgSays(org({ 'a-real-account': 4711, 'a-second-account': second }, checkout, security), read), f = await program(t, says(4712)), theirs = { number: 4712, person: 'A-Real-Account' }
+  await f.tell(['4711'])
+  assert.equal(f.who('a-real-account', 'a-second-account'), 'a-real-account out, a-second-account in')
+  f.user('a-second-account').credentials.push({ id: 'k1', type: 'webauthn' }); f.now.org = says(theirs); await f.people.look()
+  assert.deepEqual([f.who('a-second-account'), f.user('a-second-account').credentials], ['a-second-account out', []])
+  assert.ok(f.said.includes('a-second-account is out: they are on the list of those who are out: T by amara-mensah'), f.said.join('\n'))
+  f.now.org = says(4712); await f.people.look()
+  assert.equal(f.who('a-second-account'), 'a-second-account in', 'the word was a mistake, and it is gone')
+  f.now.org = whatOrgSays(org({ 'a-real-account': 4711, 'one-more': { number: 4713, person: 'a-real-account' } }, checkout, security), read); await f.people.look()
+  assert.equal(f.who('one-more'), 'one-more out', 'a new one does not come in for half a minute either')
+})
+
+test('somebody is put out while nobody knows the number: the name keeps the real account out, and an invented person of this name does not', async t => {
+  const says = (accounts: object) => whatOrgSays(org(accounts, checkout, security), read), f = await program(t, says({ 'a-reader': 14 }))
+  assert.deepEqual(await f.tell(['github.a-real-account', 'github.a-reader', 'robin'], 'github.a-reader', 'github.a-real-account'), [200, { serial: 1, is: { 'github.a-real-account': 'shut', 'github.a-reader': 'shut', robin: 'shut' } }])
+  assert.equal(f.who('a-reader'), 'a-reader out')
+  f.now.org = says({ 'a-reader': 14, 'a-real-account': 4711, robin: 15 }); await f.people.look()
+  assert.equal(f.who('a-reader', 'a-real-account', 'robin'), 'a-reader out, a-real-account out, robin in', '"robin" was an invented person, and the account is somebody else')
+  await f.tell(['github.owen-price', '4711']); await f.people.look()
+  assert.equal(f.who('owen-price', 'a-real-account', 'a-reader'), 'owen-price in, a-real-account out, a-reader in')
+})
+
+test('a name that belongs to the programs of Keycloak opens nothing, and an account with such a name can be shut', async t => {
+  const f = await program(t, whatOrgSays(org({ 'service-account-x': 14, 'a-real-account': 4711 }, checkout, security), read))
+  assert.deepEqual([f.who('service-account-x', 'a-real-account'), f.people.state.problems], ['service-account-x out, a-real-account in', ["service-account-x can't sign in: in Keycloak only programs have names like this"]])
+  // The older program let one in. A program has neither a link nor a password of ours.
+  const user = (n: number, more: object) => f.users.set(`u9${n}`, { id: `u9${n}`, username: `service-account-${n}`, enabled: true, groups: [], federatedIdentities: [], credentials: [], sessions: [], ...more })
+  user(1, { federatedIdentities: [{ identityProvider: 'github', userId: '15' }] }); user(2, { attributes: { mark: ['x'] } }); user(3, {})
+  assert.deepEqual([(await f.tell(['15'], '15'))[0], f.who('service-account-1')], [200, 'service-account-1 out'])
+  await f.begin().look()
+  assert.equal(f.who('service-account-1', 'service-account-2', 'service-account-3'), 'service-account-1 out, service-account-2 out, service-account-3 in')
+})
+
+test('nobody waits for a slow GitHub: whoever has to go goes, and what was read earlier changes nothing any more', async t => {
+  const says = (accounts: object) => whatOrgSays(org(accounts, checkout, security), read), f = await program(t, says({ 'a-real-account': 4711 }))
+  let go = () => {}; f.now.slow = new Promise(done => { go = done })
+  f.now.org = says({ 'a-real-account': 4711, 'b-real-account': 4712 }); const look = f.people.look()
+  assert.deepEqual([await f.tell(['4711'], '4711'), f.who('a-real-account')], [[200, { serial: 1, is: { 4711: 'shut' } }], 'a-real-account out'], 'in the middle of a look')
+  const slow = f.now.slow; f.now.slow = Promise.resolve(); f.now.org = says({ 'a-real-account': 4711 }); await f.people.look(); f.said.length = 0
+  go(); await slow; await look
+  assert.deepEqual([f.user('b-real-account'), f.said], [undefined, []], 'the look before has the older files')
+  // The answer about whoever may come in again does not wait for ever either, and nor does the next list.
+  f.now.slow = new Promise(done => { go = done }); const began = Date.now()
+  assert.deepEqual(await f.tell([], '4711'), [404, { error: '4711 is not in yet: company-org is still being read', serial: 2, is: { 4711: '4711 is not in yet: company-org is still being read' } }])
+  assert.deepEqual([(await f.tell(['owen-price'], 'owen-price'))[0], f.who('owen-price')], [200, 'owen-price out']); assert.ok(Date.now() - began < 5_000)
+  go()
 })
 
 test('the number says who is out. A new name is no way back in, and whoever gets the old name is not touched', async t => {
@@ -343,7 +421,7 @@ test('a guest whose time is over does not become one of us, and the list has not
   await step('2027-01-22', auditor, ['guests.yaml', JSON.stringify({ 'an-auditor': { until: '2027-02-10' } })])
   assert.equal(f.who('an-auditor'), 'an-auditor out', 'a new line as a guest is no way past Security')
   await step('2027-01-23', auditor)
-  assert.deepEqual(await f.tell([], '4712'), [404, { error: '4712 is not in yet: their time as a guest is over', serial: 2, is: { 4712: 'their time as a guest is over' } }])
+  assert.deepEqual(await f.tell([], '4712'), [404, { error: '4712 is not in yet: their time as a guest is over', serial: 2, is: { 4712: '4712 is not in yet: their time as a guest is over' } }])
   await step('2027-01-24', auditor, team('merchants', { 'ines-carvalho': { role: 'approver', playedBy: 'an-auditor' } }))
   assert.equal(f.who('an-auditor'), 'an-auditor in', 'in a team they are one of us')
 })
@@ -363,6 +441,17 @@ test('the visit ends in the same change that gives the account a new name, or th
   // Whoever gets a team is one of us, also under a new name, and stays so with a number alone.
   f.now.org = at({ 'one-more': 4714 }, 'one-more'); await f.people.look(); f.now.org = played({ 'a-guest': 4714 }); await f.people.look(); f.now.org = at({ 'a-guest': 4714 }); await f.people.look()
   assert.equal(f.who('one-more', 'a-guest'), 'one-more out, a-guest in')
+  // A list that asks about somebody comes before the look that ends the visit.
+  f.now.org = at({ 'the-last-one': 4715 }, 'the-last-one'); await f.people.look(); f.now.org = at({ 'the-last-one': 4715 })
+  assert.match(JSON.stringify(await f.tell([], '4715')), /^\[404,.*their time as a guest is over/)
+})
+
+test('that somebody was a guest stays written down: after the next guest of this name, and when all stand-ins get new passwords', async t => {
+  const at = (accounts: object, ...guests: string[]) => whatOrgSays(org(accounts, checkout, security, ['guests.yaml', JSON.stringify(Object.fromEntries(guests.map(name => [name, { until: '2027-01-20' }])))]), read, new Date('2026-12-25T12:00:00Z')), f = await program(t, at({ 'an-auditor': 4712 }, 'an-auditor'))
+  for (const next of [at({ 'a-reader': 14 }), at({ 'an-auditor': 4713 }, 'an-auditor'), at({ 'a-reader': 14 }), at({ 'another-name': 4712, 'one-more': 4713, 'a-reader': 14 })]) { f.now.org = next; await f.people.look() }
+  assert.equal(f.who('another-name', 'one-more', 'a-reader'), 'another-name out, one-more out, a-reader in')
+  f.now.org = at({ 'an-auditor': 4712 }); f.user('an-auditor').attributes.mark = ['of another seed']; await f.people.look(); await f.begin().look()
+  assert.equal(f.who('an-auditor'), 'an-auditor out')
 })
 
 test('whoever was a guest before we wrote numbers down stays out by the name', async t => {
@@ -398,15 +487,18 @@ test('a broken file changes nobody in that team, and too many are held', async t
 
 test('the list counts for the accounts too that a look leaves alone, and the answer names what else keeps somebody shut', async t => {
   const all = (accounts: object, ...files: (readonly [string, string])[]) => whatOrgSays(org(accounts, ...(files.length ? files : [checkout]), security), read), f = await program(t, all({ 'a-real-account': 4711 }))
-  // Too many get a new name at once, so nobody is taken out until Security agrees. The older account of the same number is open too.
+  // Too many go at once, so nobody is taken out until Security agrees. The older account of the same number is open too.
   f.now.org = all({ 'a-new-name': 4711 }, team('checkout', { 'sofia-marques': 'approver', 'leila-haddad': { role: 'engineer', playedBy: 'a-new-name' } })); await f.people.look()
   assert.equal(f.who('a-real-account', 'a-new-name'), 'a-real-account in, a-new-name in')
+  assert.deepEqual(f.people.state.problems.filter(p => p.startsWith('HELD')), ['HELD, too many would go. One of Security has to agree to exactly: a-real-account,ben-whitfield,owen-price,yuki-tanaka'], '/ready says it too')
   await f.tell(['4711', 'owen-price'])
   assert.equal(f.who('a-real-account', 'a-new-name', 'owen-price', 'yuki-tanaka'), 'a-real-account out, a-new-name out, owen-price out, yuki-tanaka in')
-  assert.deepEqual(await f.tell([], 'owen-price'), [404, { error: 'owen-price is not in yet: company-org has no line for them that somebody can read', serial: 2, is: { 'owen-price': 'company-org has no line for them that somebody can read' } }])
+  assert.deepEqual(await f.tell([], 'owen-price'), [404, { error: 'owen-price is not in yet: company-org has no line for them that somebody can read', serial: 2, is: { 'owen-price': 'owen-price is not in yet: company-org has no line for them that somebody can read' } }])
   f.now.org = all({ 'a-real-account': 4711 }); await f.people.look()
   f.now.org = all({ 'a-real-account': 77 }, team('checkout', { 'sofia-marques': 'approver' }))
   assert.match(JSON.stringify(await f.tell([], '77')), /^\[404,.*too many would go at once, and nobody from Security has agreed yet/)
+  f.now.agreed = f.people.state.problems.find(p => p.startsWith('HELD'))!.split('exactly: ')[1]!
+  assert.equal((await f.people.take(paper({ ...JSON.parse(String(f.list.lines[APPROVAL])), asks: ['77'] })))[0], 200, 'Security agrees, and the same list comes again: that is a look of its own')
   // A team file that nobody can read.
   f.now.org = all({ 'a-real-account': 4711 }); await f.people.look()
   f.now.org = all({ 'a-real-account': 4711 }, ['teams/checkout.yaml', '{ not yaml']); await f.people.look()
@@ -470,25 +562,63 @@ test('a database that comes back from its copy brings nobody back in', async t =
   const before = f.user('a-real-account'); before.enabled = true
   await f.begin().look()
   assert.equal(f.who('a-real-account'), 'a-real-account out')
-  // Without a new start of this program, it sees that when it compares all of it, every ten minutes.
+  // Without a new start of this program, it sees that when it compares all of it, every ten minutes. And no answer says "shut" from memory.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); before.enabled = true; t.mock.timers.tick(600_000); await f.people.look()
   assert.equal(f.who('a-real-account'), 'a-real-account out')
+  before.enabled = true; t.mock.timers.tick(11_000)
+  assert.deepEqual([await f.people.take(paper({ serial: 1, out: { 4711: 'T by amara-mensah' }, asks: ['4711'] })), f.who('a-real-account')], [[200, { serial: 1, is: { 4711: 'shut' } }], 'a-real-account out'])
 })
 
-test('one account that can not be shut does not hold up the others, and Pave brings the list again', async t => {
-  const f = await program(t, whatOrgSays(org({}, checkout, security), read)), shut = f.keycloak.shut.bind(f.keycloak)
+test('every ten minutes all is compared, and what somebody changed by hand in Keycloak goes back', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711, 'a-reader': 14 }, checkout, security), read)); f.now.org = whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read); await f.people.look()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); f.user('a-reader').enabled = true; await f.people.look()
+  assert.equal(f.who('a-reader'), 'a-reader in')
+  t.mock.timers.tick(601_000); await f.people.look()
+  assert.equal(f.who('a-reader'), 'a-reader out')
+})
+
+test('the list is silent for one look: whoever was new in it comes in with the next one', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
+  f.list.read = () => { f.list.away = true }      // after the first time that this look reads it
+  f.now.org = whatOrgSays(org({ 'a-real-account': 4711, 'a-reader': 14 }, checkout, security), read); await f.people.look().catch(() => {})
+  assert.ok(f.said.includes('a-reader is new, and not in: nobody can tell who is out'), f.said.join('\n'))
+  Object.assign(f.list, { read: () => {}, away: false }); await f.people.look()
+  assert.equal(f.who('a-reader'), 'a-reader in')
+})
+
+test('two troubles at once, and both are named', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read)); f.away.for = '/logout'; await f.tell(['owen-price'])
+  f.now.org = new Error('github.com does not answer: EAI_AGAIN')
+  await assert.rejects(f.people.look(), /^Error: owen-price is not shut yet: POST .*\. github\.com does not answer: EAI_AGAIN$/)
+  assert.match(f.people.state.trouble, /owen-price.*EAI_AGAIN/)
+})
+
+test('two who write the list at the same moment: nothing of it gets lost', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read)), mine = paper({ serial: 2, out: {}, asks: [] })
+  let once = true
+  f.list.read = () => { if (once) { once = false; queueMicrotask(() => { f.list.lines[APPROVAL] = '{"serial": 3, "out": {"owen-price": "T by amara-mensah"}}'; f.list.version++ }) } }
+  assert.equal((await f.people.take(mine))[0], 503, 'it was another list when we began to read, so Pave brings ours again')
+  assert.deepEqual([(await f.people.take(mine))[0], JSON.parse(f.list.lines[APPROVAL]!).serial], [410, 3])
+})
+
+test('one account that can not be shut holds up nobody else and no other list, and the answer says so of whoever it asks about', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read)), shut = f.keycloak.shut.bind(f.keycloak), is = { 'sofia-marques': 'sofia-marques is not shut yet: 500', 'owen-price': 'shut' }
   f.keycloak.shut = async (now, was) => { if (now.name === 'sofia-marques') throw new Error('500'); return shut(now, was) }
-  assert.deepEqual(await f.tell(['sofia-marques', 'owen-price']), [503, { error: 'bring this list again: sofia-marques is not shut yet: 500' }])
+  assert.deepEqual(await f.tell(['sofia-marques', 'owen-price'], 'sofia-marques'), [404, { error: is['sofia-marques'], serial: 1, is }], 'the list counts, so Pave does not bring it again, and carries the next one')
+  assert.deepEqual(await f.tell(['sofia-marques', 'owen-price'], 'owen-price'), [200, { serial: 2, is }])
   assert.equal(f.who('sofia-marques', 'owen-price'), 'sofia-marques in, owen-price out')
+  await assert.rejects(f.people.look(), /^Error: sofia-marques is not shut yet: 500$/)
   f.keycloak.shut = shut
   await f.people.look()
-  assert.equal(f.who('sofia-marques'), 'sofia-marques out', 'and the next look shuts it, whether Pave comes or not')
+  assert.deepEqual([f.who('sofia-marques'), f.people.state.trouble], ['sofia-marques out', ''], 'and the next look shuts it, whether Pave comes or not')
   // An account can be shut, and its sessions still live: the first try stopped halfway.
   f.away.for = '/logout'
-  assert.equal((await f.tell(['sofia-marques', 'owen-price', 'yuki-tanaka']))[0], 503)
+  assert.equal((await f.tell(['sofia-marques', 'owen-price', 'yuki-tanaka'], 'yuki-tanaka'))[0], 404)
   assert.deepEqual([f.who('yuki-tanaka'), f.user('yuki-tanaka').sessions], ['yuki-tanaka out', ['a tab']])
   f.away.for = ''; f.said.length = 0; await f.people.look()
   assert.deepEqual([f.user('yuki-tanaka').sessions, f.said[0]], [[], 'yuki-tanaka is out: T by amara-mensah'])
+  f.away.now = true
+  assert.equal((await f.tell(['ben-whitfield'], 'ben-whitfield'))[0], 503, 'the whole sign-in is silent, and that is over soon: Pave brings it again')
 })
 
 test('what somebody did by hand survives every list, and a line that keeps nobody out is named', async t => {
@@ -498,11 +628,14 @@ test('what somebody did by hand survives every list, and a line that keeps nobod
   assert.equal(f.who('a-real-account'), 'a-real-account out', 'a line without a word counts too')
   assert.match(JSON.stringify(await f.tell([], '4711')), /4711 is not in yet: they are on the list of those who are out: by hand/)
   assert.equal(f.people.state.problems.length, 0)
-  Object.assign(f.list.lines, { 'A-Real-Account': 'by hand', '4712': 'by hand', 'Yuki-Tanaka': 'by hand' }); f.list.version++
+  Object.assign(f.list.lines, { 'A-Real-Account': 'by hand', '4712': 'by hand', 'Yuki-Tanaka': 'by hand', 'Owen-Prise': 'by hand' }); f.list.version++
   await f.people.look()
   assert.equal(f.who('yuki-tanaka'), 'yuki-tanaka out', 'capitals do no harm')
-  assert.deepEqual(f.people.state.problems.map(p => p.split('.')[0]), ['people-out: "4712" fits nobody in company-org', 'people-out: "a-real-account" is a real account, and only its number counts'])
-  assert.deepEqual(idle(readList({ [APPROVAL]: '{"serial": 7, "out": {"99": "T by amara-mensah", "gone-long-ago": "T"}}' }), f.now.org as Said), [], 'whoever the approval service names may have no line any more')
+  assert.deepEqual(f.people.state.problems.map(p => p.split('.')[0]), ['people-out: "A-Real-Account" is a real account, and only its number counts', 'people-out: "Owen-Prise" fits nobody in company-org', 'people-out: no account in company-org has the number 4712'])
+  assert.match(f.people.state.problems[1]!, /'{"data":{"Owen-Prise":null}}'$/, 'the command has the line as it stands there, or it takes nothing away')
+  assert.deepEqual(strayLines(readList({ [APPROVAL]: '{"serial": 7, "out": {"99": "T by amara-mensah", "gone-long-ago": "T"}}' }), f.now.org as Said), { wrong: [], idle: [] }, 'whoever the approval service names may have no line any more')
+  assert.match(strayLines(readList({ [APPROVAL]: 'out: {}', 'owen-price': 'by hand' }), whatOrgSays(org({}, ['teams/checkout.yaml', '{ not yaml'], security), read)).wrong.join(), /"owen-price" fits nobody in company-org\. Teams that can't be read: checkout\. Mend them first/)
+  for (const text of ['out: [leila-haddad]', 'out: leila-haddad', 'out:']) assert.throws(() => readList({ [APPROVAL]: text }), /does not say who is out/)
 })
 
 test('the second way starts the same image as the first, and that image has its program built in', () => {
@@ -520,8 +653,8 @@ function packed(folder: string, files: Map<string, string>) {
 }
 
 test('the second way: everybody goes into files before Keycloak starts, and whoever is out stays out', async () => {
-  const folder = fresh('files-')
-  packed(folder, org({ 'a-real-account': 4711, 'an-auditor': 4712 }, checkout, security)); mkdirSync(join(folder, 'to'))
+  const folder = fresh('files-'), members = { ...JSON.parse(checkout[1]).members, 'ben-whitfield': { role: 'product', away: '2099-01-01' } }
+  packed(folder, org({ 'a-real-account': 4711, 'an-auditor': 4712, 'a-second-account': { number: 4713, person: 'a-real-account' }, 'a-reader': 14 }, team('checkout', members), security, team('merchants', { 'ines-carvalho': { role: 'approver', playedBy: 'a-second-account' }, 'marta-silva': { role: 'engineer', playedBy: 'a-reader' } }))); mkdirSync(join(folder, 'to'))
   writeFileSync(join(folder, 'seed'), 'seed\n')
   /** As Kubernetes mounts the list: a file for each line, and folders of its own that begin with two dots. */
   const write = (lines?: Record<string, string>) => {
@@ -531,23 +664,33 @@ test('the second way: everybody goes into files before Keycloak starts, and whoe
   }
   const list = JSON.stringify({ serial: 7, out: { 4711: '2026-12-25T03:00:00.000Z by amara-mensah', 'gone-long-ago': 'T' } }), wrong: [Record<string, string> | undefined, RegExp][] = [
     [undefined, /ENOENT/], [{}, /has no approval.yaml yet/], [{ [APPROVAL]: '- owen-price\n' }, /does not say who is out/], [{ [APPROVAL]: 'out: {' }, /Nobody can tell/], [{ [APPROVAL]: list, out: 'owen-price: "T by amara-mensah"' }, /is the list from before/],
-    [{ [APPROVAL]: list, 'A-Real-Account': 'by hand' }, /a-real-account.. is a real account, and only its number counts. Write 4711 instead/], [{ [APPROVAL]: list, 'owen-prise': 'by hand' }, /owen-prise.. fits nobody in company-org.*take this one away too: kubectl .*owen-prise.*null/], [{ [APPROVAL]: list, 'number-4711': 'by hand' }, /number-4711.. fits nobody/],
+    [{ [APPROVAL]: list, 'A-Real-Account': 'by hand' }, /A-Real-Account.. is a real account, and only its number counts. Write 4711 instead/], [{ [APPROVAL]: list, 'Owen-Prise': 'by hand' }, /Owen-Prise.. fits nobody in company-org.*take this one away too: kubectl .*Owen-Prise.*null/], [{ [APPROVAL]: list, 'number-4711': 'by hand' }, /number-4711.. fits nobody/], [{ [APPROVAL]: list, '04711': 'by hand' }, /04711.. fits nobody/],
   ]
   for (const [lines, says] of wrong) {
     const no = write(lines)
     assert.deepEqual([no.status, readdirSync(join(folder, 'to'))], [1, []], 'without a list that somebody can read nobody comes in, and not with a wrong line either')
     assert.match(no.stdout, /Nobody can tell who is out, so nobody comes in/); assert.match(no.stdout, says)
   }
-  assert.match(write({ [APPROVAL]: list, 'owen-price': '', 'yuki-tanaka': 'put out by hand' }).stdout, /9 people are written down for Keycloak, and 3 of them are out/)
-  const written = (name: string) => JSON.parse(readFileSync(join(folder, 'to', name), 'utf8'))
+  const written = (name: string) => JSON.parse(readFileSync(join(folder, 'to', name), 'utf8')), shut = () => written('pavedroads-users-1.json').users.filter((u: any) => !u.enabled).map((u: any) => u.username).sort()
+  const { status, stdout } = write({ [APPROVAL]: list, 'owen-price': '', 'yuki-tanaka': 'put out by hand', 4999: 'put out by hand', 'sofia-marques': `T. ${FORGOTTEN}` })
+  assert.equal(status, 0, 'somebody was put out by hand, and then their line went too: that shuts nobody else out')
+  assert.match(stdout, /no account in company-org has the number 4999\. Is it a mistake\? .*sofia-marques stays out.*A number without a team opens nothing here, because nobody can tell whether they were a guest: an-auditor.*13 people are written down for Keycloak, and 7 of them stay out/s)
   const { users } = written('pavedroads-users-1.json'), groups = written('pavedroads-realm.json').groups.map((g: any) => `/${g.name}`)
-  assert.equal(users.length, 9)
-  assert.deepEqual(users.filter((u: any) => !u.enabled).map((u: any) => u.username).sort(), ['a-real-account', 'owen-price', 'yuki-tanaka'], 'the number counts, whatever the account is called now, and a line without a word counts too')
+  assert.equal(users.length, 13)
+  assert.deepEqual(shut(), ['a-real-account', 'a-second-account', 'an-auditor', 'ben-whitfield', 'owen-price', 'sofia-marques', 'yuki-tanaka'], 'the number counts, whatever the account is called now, and a line without a word counts too')
   assert.deepEqual(users.find((u: any) => u.username === 'a-real-account').federatedIdentities, [{ identityProvider: 'github', userId: '4711', userName: '4711' }])
   for (const u of users) for (const g of u.groups) assert.ok(groups.includes(g), `Keycloak refuses a person whose group ${g} does not exist`)
   assert.ok(written('pavedroads-users-0.json').users.length)
+  assert.equal(write({ [APPROVAL]: 'out: {github.a-reader: T}' }).status, 0)
+  assert.deepEqual(shut(), ['a-reader', 'an-auditor', 'ben-whitfield'], 'nobody knew the number when they were put out')
   assert.equal(write({ [APPROVAL]: 'out: {}' }).status, 0)
-  assert.ok(written('pavedroads-users-1.json').users.every((u: any) => u.enabled), 'an empty list, written by hand')
+  assert.deepEqual(shut(), ['an-auditor', 'ben-whitfield'], 'an empty list, written by hand')
+})
+
+test('the two people of the only check with a real Keycloak are both open', () => {
+  const folder = fresh('two-'); writeFileSync(join(folder, 'seed'), 'seed\n')
+  execFileSync(process.execPath, [join(import.meta.dirname, '../check/two-people.ts'), folder], { env: { ...process.env, SEED_FILE: join(folder, 'seed') } })
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'pavedroads-users-1.json'), 'utf8')).users.map((u: any) => [u.username, u.enabled]), [['leila-haddad', true], ['a-real-account', true]])
 })
 
 test('the whole program: reads company-org, brings the sign-in in step, and goes by a signed list and by what is done by hand', async t => {
@@ -555,10 +698,8 @@ test('the whole program: reads company-org, brings the sign-in in step, and goes
   writeFileSync(join(folder, 'seed'), 'seed\n')
   writeFileSync(join(folder, 'keys.json'), JSON.stringify(KEYS))
   const port = await freePort(), of = { cwd: import.meta.dirname, env: { ...process.env, COMPANY_ORG_TGZ: join(folder, 'org.tgz'), REALM: f.realm, PASS_FILE: f.file, SEED_FILE: join(folder, 'seed'), AGREED_FILE: join(folder, 'none'), OUT_LIST: f.address, CLUSTER_PASS_FILE: f.file, SIGNERS_FILE: join(folder, 'keys.json'), HOST: '127.0.0.1', PORT: String(port), EVERY_MS: '50' } }
-  const child = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts'], { ...of, stdio: ['ignore', 'pipe', 'inherit'] })
-  t.after(() => child.kill())
   let said = ''
-  child.stdout.on('data', d => { said += d })
+  const start = () => { const child = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts'], { ...of, stdio: ['ignore', 'pipe', 'inherit'] }); t.after(() => child.kill()); child.stdout.on('data', d => { said += d }); return child }, child = start()
   const until = async (what: () => unknown) => { for (let i = 0; i < 200 && !await what(); i++) await new Promise(done => setTimeout(done, 50)); assert.ok(await what(), said) }
   await until(() => said)
   await new Promise(done => setTimeout(done, 300))
@@ -567,20 +708,23 @@ test('the whole program: reads company-org, brings the sign-in in step, and goes
   await until(() => f.users.size === 8 && said.includes('it works again'))
   const send = async (one: string) => { const answer = await fetch(`http://127.0.0.1:${port}/v1/orders`, { method: 'POST', body: one }); return [answer.status, await answer.json()] as [number, any] }
   const code = async (more: object, typ?: string) => (await send(paper(more, typ)))[0]
-  await until(async () => (await fetch(`http://127.0.0.1:${port}/ready`)).status === 200)
+  const ready = async () => { const answer = await fetch(`http://127.0.0.1:${port}/ready`); return [answer.status, await answer.json()] as [number, any] }
+  await until(async () => (await ready())[0] === 200)
   const T = 'T by amara-mensah', one = paper({ serial: 10, out: { 'owen-price': T } })
   f.away.now = true
   assert.equal((await send(one))[0], 503, 'Pave brings it again')
   assert.match(String(f.list.lines[APPROVAL]), /"owen-price": "T by amara-mensah"/, 'it is written down before an account changes, so the next look shuts it, whether Pave comes back or not')
-  f.away.now = false
+  await until(async () => /503/.test((await ready())[1].trouble)); f.away.now = false; await until(async () => (await ready())[1].trouble === '')
   assert.deepEqual(await send(one), [200, { serial: 10, is: { 'owen-price': 'shut' } }])
   assert.equal(f.user('owen-price').enabled, false)
   assert.equal(await code({ serial: 9 }), 410)
-  assert.equal(await code({ serial: 11, aud: 'pave' }), 403)
+  for (const wrong of [{ aud: 'pave' }, { iss: 'pave' }]) assert.equal(await code({ serial: 11, ...wrong }), 403)
   assert.equal(await code({ serial: 11, order: 'in', name: 'owen-price', by: 'amara-mensah' }, 'order+jwt'), 403, 'an order about one name, as it was before')
-  for (const wrong of [{ out: undefined }, { serial: 'x' }, { out: 'owen-price' }, { asks: 'owen-price' }]) assert.equal(await code({ serial: 11, ...wrong }), 400)
+  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/orders`, { method: 'POST', body: 'x'.repeat(200_001) })).status, 413)
+  for (const wrong of [{ out: undefined }, { serial: 'x' }, { out: 'owen-price' }, { asks: 'owen-price' }, { asks: undefined }, { after: undefined }]) assert.equal(await code({ serial: 11, ...wrong }), 400)
   const now = Math.floor(Date.now() / 1000)
   assert.equal(await code({ serial: 11, iat: now - 200, exp: now - 100 }), 403, 'its time is over')
+  assert.equal(await code({ serial: 11, exp: undefined }), 403, 'a paper that never ends')
   assert.equal(await code({ serial: 11, exp: now + 600, out: { 'owen-price': T } }), 200, 'how long a paper lives is written in it, and nowhere here')
   // By hand, in a second process beside this one.
   const byHand = async (...words: string[]) => { const run = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts', ...words], { ...of, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; run.stdout.on('data', d => { out += d }); const status = await new Promise(done => run.once('close', done)); return [status, out] as const }
@@ -591,7 +735,9 @@ test('the whole program: reads company-org, brings the sign-in in step, and goes
   assert.deepEqual(await send(paper({ serial: 12, asks: ['owen-price'] })), [200, { serial: 12, is: { 'owen-price': 'open' } }])
   assert.deepEqual([f.user('owen-price').enabled, f.user('a-real-account').enabled, f.user('yuki-tanaka').enabled], [true, false, false], 'a list takes away nothing that somebody did by hand')
   assert.equal((await byHand('in', '4711', 'amara-mensah'))[0], 0)
-  await until(() => f.user('a-real-account').enabled)
+  f.list.lines['Yuki-Tanaka'] = 'with capitals, by hand'; assert.equal((await byHand('in', 'yuki-tanaka', 'amara-mensah'))[0], 0)
+  await until(() => f.user('a-real-account').enabled && f.user('yuki-tanaka').enabled)
+  assert.equal((await byHand('out', 'github.A-Reader', 'amara-mensah'))[0], 0); assert.deepEqual(Object.keys(f.list.lines), [APPROVAL, 'github.a-reader'], 'somebody whose number nobody here knows')
   const two = ['a-real-account', 'owen-price'], out13 = { serial: 13, out: { 4711: T, 'owen-price': T } }
   assert.equal(await code(out13), 200)
   for (const who of two) assert.equal((await byHand('in', who, 'amara-mensah'))[0], 0)
@@ -599,12 +745,24 @@ test('the whole program: reads company-org, brings the sign-in in step, and goes
   assert.equal(await code({ serial: 12, out: { 4711: T } }), 410, 'an older list stays older, however many came in by hand')
   assert.equal(await code(out13), 200)
   assert.deepEqual(two.map(who => f.user(who).enabled), [false, false], 'the approval service still says that they are out, and it sends the same list each hour')
+  // Somebody else writes the list at the same moment, and an account can't be shut. Whoever does it by hand reads both.
+  f.list.read = () => queueMicrotask(() => { f.list.version++ }); const late = await byHand('in', '4711', 'amara-mensah'); f.list.read = () => {}
+  assert.deepEqual([late[0], /Kubernetes answers 409/.test(late[1]), JSON.parse(String(f.list.lines[APPROVAL])).out[4711]], [1, true, T])
+  f.away.for = `${f.user('sofia-marques').id}/credentials`; const open = await byHand('out', 'sofia-marques', 'amara-mensah'); f.away.for = ''
+  assert.equal(open[0], 1); assert.match(open[1], /This did not work: sofia-marques is not shut yet/)
   for (const [words, says] of [[['out', 'nobody-of-ours', 'amara-mensah'], /say the number that GitHub gave it/], [['out', '4711'], /Who, and who says so/]] as const) { const [status, text] = await byHand(...words); assert.equal(status, 1); assert.match(text, says) }
   delete f.list.lines[APPROVAL]; f.list.version++
   assert.match((await byHand('in', '4711', 'amara-mensah'))[1], /people-out has no approval.yaml yet.*Then write an empty list: kubectl/)
-  const { publicKey: another } = generateKeyPairSync('ed25519')
+  const { publicKey: another } = generateKeyPairSync('ed25519'); rmSync(join(folder, 'keys.json'))
+  assert.equal(await code({ serial: 14 }), 404, 'nobody has brought the public keys yet: that is no refusal, and Pave comes back')
   writeFileSync(join(folder, 'keys.json'), JSON.stringify({ keys: [{ ...another.export({ format: 'jwk' }), kid: 'calls', alg: 'EdDSA' }] }))
   assert.equal(await code({ serial: 14 }), 403, 'the approval machine has a new key, and the old one counts no more')
   const proved = async (n: string) => (await (await fetch(`http://127.0.0.1:${port}/v1/proved/${n}`)).json() as any).proved
   assert.deepEqual([await proved('815'), await proved('816'), await proved('4711')], [true, false, false], 'who tried to come in without a line has proved their number')
+  // GitHub is silent, this program begins anew, and somebody has to go. It is not ready, and the Service brings it the list all the same.
+  child.kill(); rmSync(join(folder, 'org.tgz')); writeFileSync(join(folder, 'keys.json'), JSON.stringify(KEYS)); Object.assign(f.list.lines, { [APPROVAL]: 'out: {}' }); f.list.version++; f.user('owen-price').enabled = true; said = ''
+  start(); await until(() => said)
+  assert.equal((await ready())[0], 503)
+  assert.deepEqual([(await send(paper({ serial: 15, out: { 'owen-price': T }, asks: ['owen-price'] })))[0], f.user('owen-price').enabled], [200, false])
+  assert.match(readFileSync(join(import.meta.dirname, '../30-people.yaml'), 'utf8'), /kind: Service\nmetadata: .*\nspec:\n  publishNotReadyAddresses: true/)
 })

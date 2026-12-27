@@ -5,7 +5,7 @@ export type Person = {
   name: string        // the name in the team file, or the name of a real account
   invented: boolean
   number?: string     // GitHub's number of a real account
-  person: string      // who is behind it: two accounts of one person carry the same word
+  first?: string      // the number of the first account of the same person, when this is another one
   plays: string[]     // checkout/leila-haddad
   groups: string[]
   away: boolean
@@ -63,11 +63,12 @@ export function whatOrgSays(files: Map<string, string>, parse: (text: string) =>
   const oncall = readable('rota.yaml', () => onCall(files.get('rota.yaml'), parse, now))
 
   const give = (name: string, invented: boolean, groups: string[], away: boolean, plays?: string) => {
-    const account = invented ? undefined : accounts.get(name)
+    if (name.startsWith('service-account-')) return void said.problems.push(`${name} can't sign in: in Keycloak only programs have names like this`)
+    const account = invented ? undefined : accounts.get(name), first = account && account.person !== name ? accounts.get(account.person)?.number : undefined
     if (!invented && !account) return void said.problems.push(`${name} has no number in accounts.yaml, so they can't sign in`)
     const had = said.people.get(name)
     if (had && had.invented !== invented) return void said.problems.push(`${name} is an invented person and a real account at once`)
-    const p = had ?? { name, invented, number: account?.number, person: account?.person ?? name, plays: [], groups: [], away: true }
+    const p = had ?? { name, invented, number: account?.number, ...(first ? { first } : {}), plays: [], groups: [], away: true }
     if (!away) p.groups = [...new Set([...p.groups, `me-${name}`, ...groups])].sort()
     if (plays) p.plays = [...p.plays, plays].sort()
     p.away = p.away && away

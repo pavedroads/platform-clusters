@@ -9,10 +9,10 @@ const to = process.argv[2], from = join(import.meta.dirname, '..')
 const seed = readFileSync(process.env.SEED_FILE!, 'utf8').trim()
 const groups = ['checkout', 'checkout-engineer', 'everyone']
 const people: Person[] = [
-  { name: 'leila-haddad', invented: true, person: 'leila-haddad', plays: [], groups, away: false },
-  { name: 'a-real-account', invented: false, number: '4711', person: 'a-real-account', plays: [], groups, away: false },
+  { name: 'leila-haddad', invented: true, plays: [], groups, away: false },
+  { name: 'a-real-account', invented: false, number: '4711', plays: [], groups, away: false },
 ]
 const realm = JSON.parse(readFileSync(join(from, 'pavedroads-realm.json'), 'utf8'))
 writeFileSync(join(to, 'pavedroads-realm.json'), JSON.stringify({ ...realm, groups: groups.map(name => ({ name })) }))
 copyFileSync(join(from, 'pavedroads-users-0.json'), join(to, 'pavedroads-users-0.json'))
-writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed)) }))
+writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed, true)) }))
