@@ -14,8 +14,8 @@ metadata: {name: permit-key, namespace: look-door}
 data:
   permit.pub: |
     -----BEGIN PUBLIC KEY-----
-    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4iqhVlE1967iG2APM2NK7KQ/EAL+
-    2MBROkpyLesm7U1esojkHYj0V9bxEh0nDTMwqt4oZvRcFsqmWg87ILJ9ew==
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7E44ciATt83iTWhGvExEtsh6f8S7
+    N/6uorkKnwesT2DRFxsXCu+fi8uMmt0Rkytws5vfAVcyWXHavqqps0wr6A==
     -----END PUBLIC KEY-----
 ---
 apiVersion: v1
