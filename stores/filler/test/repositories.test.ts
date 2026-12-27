@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { appRepository, namesOf } from "../../../words.js";
 import { NAMES } from "../../../test/names.ts";
 import type { Line } from "../fill.ts";
-import { Org, apps, own } from "../repositories.ts";
+import { CompanyOrg, apps, own } from "../repositories.ts";
 
 const list = `# Every repository, and the one team that answers for it.
 .github: platform
@@ -24,7 +24,7 @@ const short = (lines: Line[]): string[] => lines.map(({ from, to }) => `${from.s
 /** Every name that this repository has had leads to its app. The old ones go when nothing in production was signed under them any more. */
 const each = (type: string, app: string): string[] => [`product-${type}-${app}`, `app-${type}-${app}`, app].map(name => `${name} to ${app}`);
 
-test("an app needs no line here: company-org names it, and every name that its repository has had leads to the app", () =>
+test("an app needs no line here: company-companyOrg names it, and every name that its repository has had leads to the app", () =>
   assert.deepEqual(short(apps(list, nobody)), [...each("api", "refunds"), ...each("web", "merchant-app"), ...each("api", "loyalty"), "without-a-front to without-a-front", "old-app to old-app"]));
 
 test("One list of names, and three answers: our store brings each one to the app that a person wrote down, and nothing for a name that is none", () => {
@@ -36,17 +36,17 @@ test("a line in another form of YAML is read too, and one that is not is said", 
   for (const form of forms) assert.deepEqual(short(apps(`platform-clusters: platform\n${form}\nproduct-api-loyalty: merchants\n`, nobody)), [...each("api", "refunds"), ...each("api", "loyalty")], form);
   const said: string[] = [];
   assert.deepEqual(short(apps("product-api-payments: checkout\n{product-api-refunds: checkout}\nNot A Name: x\n", line => said.push(line))), each("api", "payments"));
-  assert.deepEqual(said, ["company-org has a line that this program can't read, so nothing comes for it: {product-api-refunds: checkout}", "company-org has a line that this program can't read, so nothing comes for it: Not A Name: x"]);
+  assert.deepEqual(said, ["company-companyOrg has a line that this program can't read, so nothing comes for it: {product-api-refunds: checkout}", "company-companyOrg has a line that this program can't read, so nothing comes for it: Not A Name: x"]);
 });
 
 test("a line that says it was another app brings nothing of that app", () =>
   assert.deepEqual(short(apps("product-api-evil: {team: merchants, was: product-api-payments}\nproduct-api-tool: {team: merchants, was: platform-cli}\n", nobody)), [...each("api", "evil"), ...each("api", "tool")]));
 
-test("Two repositories for one app: nothing comes for it until company-org names one, and all others go on", () => {
+test("Two repositories for one app: nothing comes for it until company-companyOrg names one, and all others go on", () => {
   for (const [first, second, app] of [["product-api-loyalty", "product-web-loyalty", "loyalty"], [...namesOf("product-api-payments").slice(0, 2), "payments"]]) {
     const said: string[] = [];
     assert.deepEqual(short(apps(`${first}: merchants\nproduct-api-refunds: checkout\n${second}: checkout\n`, line => said.push(line))), each("api", "refunds"));
-    assert.deepEqual(said, [`company-org names two repositories for ${app}, ${first} and ${second}, so nothing comes for it until one is left`]);
+    assert.deepEqual(said, [`company-companyOrg names two repositories for ${app}, ${first} and ${second}, so nothing comes for it until one is left`]);
   }
 });
 
@@ -64,13 +64,13 @@ test("while GitHub is silent the last list counts, and also when it sends someth
   const server = createServer((_, answer) => { answer.statusCode = status; answer.end(sends); }).listen(0, "127.0.0.1");
   t.after(() => { server.closeAllConnections(); server.close(); });
   await new Promise(done => server.once("listening", done));
-  const org = new Org(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
-  assert.equal((await org.apps(nobody)).length, 11);
+  const companyOrg = new CompanyOrg(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
+  assert.equal((await companyOrg.apps(nobody)).length, 11);
   status = 503;
-  await assert.rejects(org.apps(nobody), /503/);
+  await assert.rejects(companyOrg.apps(nobody), /503/);
   status = 200; sends = "<html>a moment, please</html>\n";
-  await assert.rejects(org.apps(nobody), /names no app/);
-  assert.equal(org.known.length, 11);
+  await assert.rejects(companyOrg.apps(nobody), /names no app/);
+  assert.equal(companyOrg.known.length, 11);
 });
 
 test("our store waits for a slow layer as long as the filler does", () => {

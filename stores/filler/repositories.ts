@@ -26,7 +26,7 @@ export function apps(text: string, say: (line: string) => void): Line[] {
 export const own = (text: string): Line[] => text.split("\n").map(line => line.replace(/#.*/, "").trim()).filter(line => /^pavedroads\/[a-z0-9/._-]+$/.test(line)).map(name => ({ from: name, to: name }));
 
 /** The list of `company-org` over the internet. When GitHub does not answer, or sends something that names no app, the last one counts. */
-export class Org {
+export class CompanyOrg {
   readonly address: string;
   known: Line[] = [];
   constructor(address: string) { this.address = address; }

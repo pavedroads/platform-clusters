@@ -13,7 +13,7 @@ table inet walls {
     ct state established,related accept
     iifname "lo" accept
     ip saddr { 10.213.7.3, 10.213.7.4, 10.213.7.48/28 } tcp dport 7080 accept comment "the two machines, and the computer itself"
-    ip saddr 10.213.7.4 tcp dport 7443 accept comment "the approvals, to our store of images"
+    ip saddr 10.213.7.4 tcp dport 7443 accept comment "the approval machine, to our store of images"
     goto refuse
   }
 

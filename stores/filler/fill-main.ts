@@ -3,17 +3,17 @@ import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { type Seen, all } from "./fill.ts";
 import { Registry } from "./registry.ts";
-import { Org, own } from "./repositories.ts";
+import { CompanyOrg, own } from "./repositories.ts";
 
 const need = (name: string): string => process.env[name] ?? (() => { throw new Error(`${name} is not set`); })();
 const password = readFileSync(need("STORE_PASSWORD_FILE"), "utf8").trim();
 const way = { from: new Registry("https://ghcr.io"), to: new Registry(need("STORE"), { user: "filler", password }), machines: ["linux/amd64"] };
-const org = new Org(need("ORG_LIST")), seen: Seen = new Map(), empty = new Set<string>();
+const companyOrg = new CompanyOrg(need("COMPANY_ORG_LIST")), seen: Seen = new Map(), empty = new Set<string>();
 
 for (;;) {
   let bad = 0;
   const wrong = (line: string): void => { bad++; console.error(line); };
-  const apps = await org.apps(wrong).catch(error => { wrong(`the list of apps: ${(error as Error).message}. The last one counts`); return org.known; });
+  const apps = await companyOrg.apps(wrong).catch(error => { wrong(`the list of apps: ${(error as Error).message}. The last one counts`); return companyOrg.known; });
   bad += await all(way, [...own(readFileSync(need("REPOSITORIES"), "utf8")), ...apps], seen, empty, Date.now(), line => console.log(line));
   console.log(JSON.stringify({ round: new Date().toISOString(), images: seen.size, bad }));
   if (process.argv.includes("--once")) process.exit(bad ? 1 : 0);

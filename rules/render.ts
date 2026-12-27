@@ -74,10 +74,10 @@ export function ours(files: string[], cluster: string, start: string[], running:
 }
 
 if (import.meta.main) {
-  const [file, trust, to, guardrails, ...programs] = process.argv.slice(2), here = import.meta.dirname, from = `${here}/templates`;
+  const [file, trust, to, securityGuardrails, ...programs] = process.argv.slice(2), here = import.meta.dirname, from = `${here}/templates`;
   const read = (path: string): string => readFileSync(path, "utf8"), list = (path: string): string[] => existsSync(path) ? lines(read(path)) : [];
   const own = JSON.parse(read(file!)) as Values;
-  const values: Values = { ...own, ...security(read(`${guardrails}/build-versions.yaml`), read(`${guardrails}/blocked.yaml`)), startImages: list(`${here}/start-images/${own.cluster}.txt`), named: list(`${here}/named/${own.cluster}.txt`) };
+  const values: Values = { ...own, ...security(read(`${securityGuardrails}/build-versions.yaml`), read(`${securityGuardrails}/blocked.yaml`)), startImages: list(`${here}/start-images/${own.cluster}.txt`), named: list(`${here}/named/${own.cluster}.txt`) };
   const mine = ours(programs.map(read), own.cluster, own.start, list(`${trust}/running.txt`));
   values.startImages.push(...mine.startImages); values.named.push(...mine.named);
   mkdirSync(to!, { recursive: true });

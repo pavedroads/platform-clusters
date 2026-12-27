@@ -31,7 +31,7 @@ Then open <http://pavedroads.localhost:7080> on that computer. From another one,
 
 Two things are not there yet, because they are yours to bring:
 
-- **The program of the approval page** lives in [security-guardrails](https://github.com/pavedroads/security-guardrails), folder `approval/`. Bring that repository onto the approval machine, and start `approval/up VERSION` there as root. Until then its link on the entrance page answers nothing.
+- **The approval service** lives in [security-guardrails](https://github.com/pavedroads/security-guardrails), folder `approval/`. Bring that repository onto the approval machine, and start `approval/up VERSION` there as root. Until then its link on the entrance page answers nothing.
 - **Your own key for permits.** `rules/trust/permit.pub` and `approval.jwks.json` are the public halves of our approval machine. The key service of yours prints its own two at its first start: put them there, then `./up programs`, and the last check believes your yes and not ours.
 
 What nobody can do with it yet:
