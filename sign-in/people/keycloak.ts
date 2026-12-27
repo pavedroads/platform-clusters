@@ -1,46 +1,28 @@
 // The few things we ask of Keycloak's admin interface. Signs in with the pod's own short pass, so there is no secret.
 import { readFileSync } from 'node:fs'
-import { onlyANumber, type Person } from './org.ts'
+import type { Person } from './org.ts'
 import { standIn } from './stand-in.ts'
 
 export type Now = {
   id: string, name: string, enabled: boolean, number?: string
-  groups: string[], mark?: string, putOut?: string
-  putOutNumber?: string      // the number that they had on GitHub: the link to it is gone while they are out
+  groups: string[], mark?: string
+  wasGuest?: string[]      // the numbers of those whose time as a guest ended under this name. An empty one is from before we wrote numbers down, and counts for the name
 }
-
-// Whoever was a guest does not become one of us because a line went away. It takes a team, a new line as a guest, or Security.
-export const WAS_GUEST = 'was a guest'
 
 const shown = (name: string) => {
   const [first, ...rest] = name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1))
   return { firstName: first, lastName: rest.join(' ') }
 }
 
-/** Whoever Security put out stays out, whatever the line in `company-org` says. A guest whose time is over needs a team, or a new line as a guest. */
-export const comesIn = (p: Person, putOut?: string) => !p.away && (!putOut || (putOut === WAS_GUEST && !onlyANumber(p)))
-
-/** The word that keeps somebody out. What Security said counts more than a guest's time that is over. */
-export const stronger = (...words: (string | undefined)[]) => words.find(word => word && word !== WAS_GUEST) ?? words.find(Boolean)
-
-export const numberOf = (now: Now) => now.putOutNumber ?? now.number
-
-/** Who is out, by the number of their account on GitHub. A new name is no way back in, and an older one of theirs neither. */
-export function outByNumber(all: Iterable<Now>): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const u of all) if (u.putOut && numberOf(u)) out.set(numberOf(u)!, stronger(out.get(numberOf(u)!), u.putOut)!)
-  return out
-}
-
-/** What stands beside an account. Whoever is out keeps the number of their GitHub account there. */
-const notes = (mark?: string, putOut?: string, number?: string) => ({ ...(mark ? { mark: [mark] } : {}), ...(putOut ? { putOut: [putOut], ...(number ? { putOutNumber: [number] } : {}) } : {}) })
+/** What stands beside an account. The two last names are older than the list `people-out`, and only the end of a visit is written there now. */
+const notes = (mark?: string, wasGuest?: string[]) => ({ ...(mark ? { mark: [mark] } : {}), ...(wasGuest ? { putOut: ['was a guest'], putOutNumber: wasGuest } : {}) })
 
 // The whole account of one person, as Keycloak takes it.
-export function account(p: Person, seed: string, putOut?: string) {
+export function account(p: Person, seed: string, open: boolean, wasGuest?: string[]) {
   const own = p.invented ? standIn(seed, p.name) : undefined
   return {
-    username: p.name, enabled: comesIn(p, putOut), ...shown(p.name),
-    attributes: notes(own?.mark, putOut, p.number),
+    username: p.name, enabled: open, ...shown(p.name),
+    attributes: notes(own?.mark, wasGuest),
     groups: p.groups.map(g => `/${g}`),
     federatedIdentities: p.number ? [{ identityProvider: 'github', userId: p.number, userName: p.number }] : [],
     credentials: own ? [
@@ -113,7 +95,7 @@ export class Keycloak {
           id: u.id, name: u.username, enabled: u.enabled,
           number: links.find((l: any) => l.identityProvider === 'github')?.userId,
           groups: groups.map((g: any) => g.name).sort(),
-          mark: u.attributes?.mark?.[0], putOut: u.attributes?.putOut?.[0], putOutNumber: u.attributes?.putOutNumber?.[0],
+          mark: u.attributes?.mark?.[0], ...(u.attributes?.putOut?.[0] === 'was a guest' ? { wasGuest: u.attributes.putOutNumber ?? [] } : {}),
         })
       }
       if (some.length < 100) return all
@@ -128,56 +110,51 @@ export class Keycloak {
     return this.#groups.get(name)!
   }
 
-  #said(name: string, enabled: boolean, mark?: string, putOut?: string, number?: string) {
-    return { username: name, enabled, ...shown(name), attributes: notes(mark, putOut, number) }
-  }
+  #put = (now: Now, enabled: boolean, wasGuest = now.wasGuest) => this.#ask('PUT', `/users/${now.id}`, { username: now.name, enabled, ...shown(now.name), attributes: notes(now.mark, wasGuest) })
 
-  // `putOut`: they were out before, under another name or with another password of a stand-in, and stay out.
-  async add(p: Person, putOut?: string) {
+  async add(p: Person, open: boolean, wasGuest?: string[]) {
     for (const g of p.groups) await this.#group(g)
-    await this.#ask('POST', '/users', account(p, this.#seed, putOut))
+    await this.#ask('POST', '/users', account(p, this.#seed, open, wasGuest))
   }
 
-  // True when something was different.
-  async mend(p: Person, now: Now): Promise<boolean> {
-    if (p.invented && now.mark !== standIn(this.#seed, p.name).mark) {
+  /** Brings an account in line with its person. It is shut first and opened last, so nobody comes in with what was somebody else's. True when something was different. */
+  async mend(p: Person, now: Now, open: boolean): Promise<boolean> {
+    if (now.mark !== (p.invented ? standIn(this.#seed, p.name).mark : undefined)) {      // another password, or an invented name that is a real account now
       await this.#ask('DELETE', `/users/${now.id}`)
-      await this.add(p, now.putOut)
+      await this.add(p, open, now.wasGuest)
       return true
     }
-    let changed = false
-    if (p.number !== now.number) {
-      await this.forget(now)
-      if (p.number) await this.#ask('POST', `/users/${now.id}/federated-identity/github`, { identityProvider: 'github', userId: p.number, userName: p.number })
-      changed = true
-    }
-    const enabled = comesIn(p, now.putOut)
-    if (enabled !== now.enabled) {
-      await this.#ask('PUT', `/users/${now.id}`, this.#said(p.name, enabled, now.mark, now.putOut, now.putOutNumber ?? p.number))
-      changed = true
-    }
-    if (!enabled && now.enabled) await this.#ask('POST', `/users/${now.id}/logout`)
-    for (const g of p.groups) if (!now.groups.includes(g)) { await this.#ask('PUT', `/users/${now.id}/groups/${await this.#group(g)}`); changed = true }
-    for (const g of now.groups) if (!p.groups.includes(g)) { await this.#ask('DELETE', `/users/${now.id}/groups/${await this.#group(g)}`); changed = true }
-    return changed
+    const other = p.number !== now.number, more = p.groups.filter(g => !now.groups.includes(g)), less = now.groups.filter(g => !p.groups.includes(g))
+    if (other || (now.enabled && !open)) await this.shut(now)
+    if (other) await this.#link(now, p.number)
+    for (const g of more) await this.#ask('PUT', `/users/${now.id}/groups/${await this.#group(g)}`)
+    for (const g of less) await this.#ask('DELETE', `/users/${now.id}/groups/${await this.#group(g)}`)
+    if (open && (other || !now.enabled)) await this.#put(now, true)
+    return other || now.enabled !== open || more.length + less.length > 0
   }
 
-  // Sessions first closed, then the link and the second factor. Whoever comes back registers a new one.
-  async forget(now: Now) {
-    await this.#ask('POST', `/users/${now.id}/logout`)
+  async #link(now: Now, number?: string) {
     if (now.number) await this.#ask('DELETE', `/users/${now.id}/federated-identity/github`)
-    for (const c of await this.#ask('GET', `/users/${now.id}/credentials`)) if (c.type === 'webauthn') await this.#ask('DELETE', `/users/${now.id}/credentials/${c.id}`)
+    if (number) await this.#ask('POST', `/users/${now.id}/federated-identity/github`, { identityProvider: 'github', userId: number, userName: number })
   }
 
-  // The line is gone, or Security said "out" (then with a word that keeps the account shut).
-  async out(now: Now, putOut?: string) {
-    await this.#ask('PUT', `/users/${now.id}`, this.#said(now.name, false, now.mark, putOut ?? now.putOut, now.number ?? now.putOutNumber))
-    await this.forget(now)
-    if (!putOut || putOut === WAS_GUEST) for (const g of now.groups) await this.#ask('DELETE', `/users/${now.id}/groups/${await this.#group(g)}`)
+  /** Ends every session, and takes the second factor away: whoever comes back registers a new one. Did it stop halfway before? Then this does the rest. True when there was something to shut. */
+  async shut(now: Now, wasGuest = now.wasGuest): Promise<boolean> {
+    if (now.enabled || wasGuest !== now.wasGuest) await this.#put(now, false, wasGuest)
+    const sessions = now.enabled || (await this.#ask('GET', `/users/${now.id}/sessions`)).length > 0
+    if (sessions) await this.#ask('POST', `/users/${now.id}/logout`)
+    const keys = (await this.#ask('GET', `/users/${now.id}/credentials`)).filter((c: any) => c.type === 'webauthn')
+    for (const c of keys) await this.#ask('DELETE', `/users/${now.id}/credentials/${c.id}`)
+    return sessions || keys.length > 0
   }
 
-  async letBackIn(now: Now) {
-    await this.#ask('PUT', `/users/${now.id}`, this.#said(now.name, false, now.mark))
+  /** Their line is gone, so the link and the groups go too. `over`: it was a visit, and that stays written down with their number. Returns what is left of the account. */
+  async gone(now: Now, over: boolean): Promise<Now> {
+    const wasGuest = over ? [...new Set([...now.wasGuest ?? [], ...(now.number ? [now.number] : [])])] : now.wasGuest
+    await this.shut(now, wasGuest)
+    await this.#link(now)
+    for (const g of now.groups) await this.#ask('DELETE', `/users/${now.id}/groups/${await this.#group(g)}`)
+    return { ...now, enabled: false, number: undefined, groups: [], wasGuest }
   }
 
   // Did somebody with this GitHub number sign in lately, and was refused for want of a line? That proves the account and opens nothing.

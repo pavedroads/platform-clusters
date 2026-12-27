@@ -33,7 +33,7 @@ Is there a new one in its place? Then look at what is in it, because that is los
 
 What was written in the last minutes: changes leave the database after four minutes at the latest, so it is five at most. Nothing older is missing. Had the copies stopped before that day, it is everything since then: an alarm says so after a quarter of an hour. The command names the minute in both cases.
 
-**Was it the database of the sign-in?** Then whoever was put out in the lost minutes is in again. Put them out once more. Did the App for the sign-in change in these minutes? Then its old number is back too: `sign-in/up settings`.
+**Was it the database of the sign-in?** Then whoever was put out in the lost minutes is in again, for ten minutes at most. The list `people-out` still names them, and the program `people` shuts them again. This does it at once: `kubectl --context k3d-platform -n sign-in rollout restart deploy/people`. Did the App for the sign-in change in these minutes? Then its old number is back too: `sign-in/up settings`.
 
 ## What it does, and how long it takes
 

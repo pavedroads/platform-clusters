@@ -1,18 +1,19 @@
-// Every 30 seconds: did main of `company-org` move? Then bring the sign-in in step. Every ten minutes compare all, moved or not.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+// Every 30 seconds: who is out, and did main of `company-org` move? Then bring the sign-in in step. Every ten minutes compare all, moved or not.
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { createLocalJWKSet, jwtVerify } from 'jose'
 import { parse } from 'yaml'
-import { account, Keycloak, numberOf, outByNumber, reach, stronger } from './keycloak.ts'
-import { headOf, type Person, untar, whatOrgSays } from './org.ts'
-import { bringInStep } from './step.ts'
+import { account, Keycloak, reach } from './keycloak.ts'
+import { APPROVAL, idle, type List, OutList, readList, whoIs } from './list.ts'
+import { headOf, untar, whatOrgSays } from './org.ts'
+import { People } from './people.ts'
+import { keepOut } from './step.ts'
 
 const env = (name: string, otherwise?: string) => process.env[name] ?? otherwise ?? (() => { throw new Error(`${name} is not set`) })()
-const org = env('ORG', 'pavedroads/company-org')
+const repository = env('COMPANY_ORG', 'pavedroads/company-org')
 const seed = readFileSync(env('SEED_FILE'), 'utf8').trim()
 const keycloak = new Keycloak(env('REALM', 'http://keycloak.sign-in.svc.cluster.local:8080/realms/pavedroads'), env('PASS_FILE', '/var/run/secrets/sign-in/token'), seed)
-const state = { commit: '', looked: 0, compared: 0, problems: [] as string[] }
+const list = new OutList(env('OUT_LIST', 'https://kubernetes.default.svc/api/v1/namespaces/sign-in/configmaps/people-out'), env('CLUSTER_PASS_FILE', '/var/run/secrets/cluster/token'))
 const say = (level: string, text: string) => console.log(JSON.stringify({ at: new Date().toISOString(), level, text }))
 
 async function get(url: string) {
@@ -21,134 +22,74 @@ async function get(url: string) {
   return new Uint8Array(await answer.arrayBuffer())
 }
 
-const headNow = async () => headOf(Buffer.from(await get(`https://github.com/${org}.git/info/refs?service=git-upload-pack`)).toString('latin1'))
-const saidAt = async (head: string) => whatOrgSays(untar(await get(`https://codeload.github.com/${org}/tar.gz/${head}`)), text => parse(text))
+const head = async () => headOf(Buffer.from(await get(`https://github.com/${repository}.git/info/refs?service=git-upload-pack`)).toString('latin1'))
+const said = async (head: string) => whatOrgSays(untar(await get(`https://codeload.github.com/${repository}/tar.gz/${head}`)), text => parse(text))
 
-let running: Promise<unknown> = Promise.resolve()
-const oneAtATime = <T>(work: () => Promise<T>): Promise<T> => {
-  const next = running.then(work, work)
-  running = next.catch(() => {})
-  return next
-}
-
-async function look() {
-  const head = await headNow()
-  state.looked = Date.now()
-  if (head === state.commit && Date.now() - state.compared < 600_000) return
-  const said = await saidAt(head)
-  const agreedFile = env('AGREED_FILE', '/etc/people/agreed')
-  const done = await bringInStep(said, keycloak, existsSync(agreedFile) ? readFileSync(agreedFile, 'utf8').trim() : '')
-  for (const line of said.problems) say('warn', line)
-  for (const line of done) say(line.startsWith('HELD') ? 'error' : 'info', line)
-  await writeDown()
-  Object.assign(state, { commit: head, compared: Date.now(), problems: [...said.problems, ...done.filter(d => d.startsWith('HELD'))] })
-}
-
-/** Who is out stands beside the database too, in the list `people-out`: the second way of the sign-in has no database, and without this list everybody would come back in. */
-async function writeDown() {
-  const list = env('OUT_LIST', '')
-  if (!list) return
-  // By the name, and by the number of the account, which stays when the name changes. No name has a blank in it.
-  const all = [...(await keycloak.everybody()).values()], lines = [...all.filter(u => u.putOut).map(u => [u.name, u.putOut]), ...[...outByNumber(all)].map(([number, word]) => [`number ${number}`, word])]
-  const out = lines.map(([who, word]) => `${who}: ${JSON.stringify(word)}\n`).sort().join('')
-  const answer = await reach(list, {
-    method: 'PATCH', signal: AbortSignal.timeout(10_000), body: JSON.stringify({ data: { out } }),
-    headers: { authorization: `Bearer ${readFileSync(env('CLUSTER_PASS_FILE', '/var/run/secrets/cluster/token'), 'utf8').trim()}`, 'content-type': 'application/merge-patch+json' },
-  })
-  if (!answer.ok) throw new Error(`the list of those who are out was not written: Kubernetes answers ${answer.status}`)
-}
-
-class Nobody extends Error {}
-
-async function order(name: string, out: boolean, by: string) {
-  const all = await keycloak.everybody(), who = all.get(name)
-  if (!who) throw new Nobody(`${name} has no account here`)
-  // Whatever keeps them out, also where it stands under another name of the same account.
-  const kept = [...all.values()].filter(u => u.putOut && (u === who || (numberOf(u) && numberOf(u) === numberOf(who))))
-  if (out) await keycloak.out(who, `${new Date().toISOString()} by ${by}`)
-  else {
-    // Whoever is not out stays as they are: letting them in again would sign them out for a moment.
-    for (const u of kept) { await keycloak.letBackIn(u); state.compared = 0 }
-    // Their line opens the door, and it is read at once. Before that nobody says that they are in.
-    if (!state.compared) await look()
-    if (!kept.length) return say('info', `${by} lets ${name} in, and nothing keeps them out here`)
-  }
-  say('warn', `${name} was ${out ? 'put out' : 'let back in'} by ${by}`)
-  await writeDown().catch(error => { say('error', error.message); state.compared = 0 })      // the order counts already. The next look writes the list
-}
-
-// By hand, inside the pod: node main.ts out owen-price amara-mensah
-const [word, name, by] = process.argv.slice(2)
+// By hand, inside the pod: node main.ts out 4711 amara-mensah. What was done by hand stays until somebody takes it away by hand, whatever the approval service says.
+const [word, name = '', by] = process.argv.slice(2)
 if (word === 'out' || word === 'in') {
-  await order(name, word === 'out', by)
-  process.exit(0)
+  try {
+    if (!name || !by) throw new Error(`Who, and who says so? node main.ts ${word} NAME_OR_NUMBER YOUR_NAME`)
+    // A real account goes by its number. Only an invented person goes by the name.
+    const had = /^\d+$/.test(name) ? { number: name, name, mark: undefined } : (await keycloak.everybody()).get(name.toLowerCase()), who = had?.mark ? had.name : had?.number
+    if (!who) throw new Error(`Nobody has the name ${name} here now. Is it a real account? Then say the number that GitHub gave it`)
+    if (word === 'out') {
+      await list.write({ [who]: `${new Date().toISOString()} by ${by}, by hand` })
+      say('warn', `${who} is on the list of those who are out now. ${by} says so`)
+      const { done, failed } = await keepOut(new Map([[who, 'by hand']]), keycloak)
+      if (failed.length) throw new Error(failed.join('. '))
+      say('warn', done.join('. ') || 'No account of theirs was open here')
+    } else {
+      const { lines, version } = await list.lines()
+      readList(lines)      // can nobody read it? This says what to do
+      const approval = parse(lines[APPROVAL]!)
+      // Half a number less: the same list once more counts again, because it knows better. An older one still does not, however many come in by hand.
+      if (approval.out[who]) { delete approval.out[who]; approval.serial = Math.ceil(approval.serial) - 0.5 }
+      await list.write({ [who]: null, [APPROVAL]: JSON.stringify(approval, null, 1) }, version)
+      say('warn', `${who} was let back in by ${by}. The account opens within half a minute, when company-org has a line for it. Does the approval page still say that they are out? Then its next list shuts it again`)
+    }
+    process.exit(0)
+  } catch (error) { say('error', `This did not work: ${(error as Error).message}`); process.exit(1) }
 }
 
 // The second way of the sign-in: writes the whole folder that Keycloak reads at its start, with everybody in it. node main.ts files FROM TO
-// Without the list of those who are out it writes nothing, so Keycloak does not start and nobody comes in.
+// Is the list of those who are out not there, or is a line of it wrong? Then it writes nothing, so Keycloak does not start and nobody comes in.
 if (word === 'files') {
-  const list = env('OUT_FILE', '/etc/people-out/out')
-  let out: { [name: string]: string }
+  const from = name, to = by!, folder = env('OUT_FOLDER', '/etc/people-out'), org = await said(await head()), people = [...org.people.values()]
+  let out: List['out']
   try {
-    out = parse(readFileSync(list, 'utf8')) ?? {}
-    if (typeof out !== 'object' || Array.isArray(out)) throw new Error('it is no list of names, such as "owen-price: put out by hand"')
-  } catch (error) {
-    say('error', `Nobody can tell whom Security put out, so nobody comes in. ${list}: ${(error as Error).message}. Is nobody out? Then write an empty list: kubectl --context k3d-platform -n sign-in patch configmap people-out --type merge -p '{"data":{"out":""}}'`)
-    process.exit(1)
-  }
-  const from = name, to = by, people = [...(await saidAt(await headNow())).people.values()]
-  // Whoever stands on the list is out, also when somebody wrote no word behind it.
-  const listed = (who: string) => Object.hasOwn(out, who) ? String(out[who] || 'by hand') : undefined, putOut = (p: Person) => stronger(listed(p.name), listed(`number ${p.number}`))
+    const all = readList(Object.fromEntries(readdirSync(folder).filter(file => !file.startsWith('.')).map(file => [file, readFileSync(join(folder, file), 'utf8')]))), wrong = idle(all, org)
+    if (wrong.length) throw new Error(wrong.join('. '))
+    out = all.out
+  } catch (error) { say('error', `Nobody can tell who is out, so nobody comes in. ${(error as Error).message}`); process.exit(1) }
   const realm = JSON.parse(readFileSync(join(from, 'pavedroads-realm.json'), 'utf8'))
   realm.groups = [...new Set(people.flatMap(p => p.groups))].sort().map(group => ({ name: group }))
   writeFileSync(join(to, 'pavedroads-realm.json'), JSON.stringify(realm))
   copyFileSync(join(from, 'pavedroads-users-0.json'), join(to, 'pavedroads-users-0.json'))
-  writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed, putOut(p))) }))
-  say('info', `${people.length} people are written down for Keycloak, and ${people.filter(putOut).length} of them stand on the list of those who are out`)
+  writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed, !p.away && !out.has(whoIs(p)))) }))
+  say('info', `${people.length} people are written down for Keycloak, and ${people.filter(p => out.has(whoIs(p))).length} of them are out`)
   process.exit(0)
 }
 
-// Pave only carries the order. It counts when the approval service signed it.
-// Its public key is read for each order, so a new one counts without a restart.
-const signersFile = env('SIGNERS_FILE', '/etc/people/approval.jwks.json')
-/** Each paper by its number, until its time is over. Pave brings one again when it heard no answer, also while we still work on it. It counts once, and both hear how it went. */
-const taken = new Map<string, { work: Promise<void>, until: number }>()
+const signers = env('SIGNERS_FILE', '/etc/people/approval.jwks.json'), agreed = env('AGREED_FILE', '/etc/people/agreed')
+const people = new People({ keycloak, list, org: { head, said }, agreed: () => existsSync(agreed) ? readFileSync(agreed, 'utf8').trim() : '', signers: () => JSON.parse(readFileSync(signers, 'utf8')), say })
 createServer(async (request, response) => {
   const end = (code: number, body: unknown) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   if (request.url === '/health') return end(200, {})
-  if (request.url === '/ready') return end(Date.now() - state.looked < 600_000 ? 200 : 503, state)
+  if (request.url === '/ready') return end(Date.now() - people.state.looked < 600_000 ? 200 : 503, people.state)
   const asked = /^\/v1\/proved\/([1-9][0-9]{0,18})$/.exec(request.url ?? '')
   if (request.method === 'GET' && asked) return keycloak.proved(asked[1]).then(proved => end(200, { proved }), error => { say('error', String(error)); end(503, {}) })
-  if (request.method !== 'POST' || request.url !== '/v1/orders' || !existsSync(signersFile)) return end(404, {})
+  if (request.method !== 'POST' || request.url !== '/v1/orders' || !existsSync(signers)) return end(404, {})
   let paper = ''
-  for await (const part of request) if ((paper += part).length > 10_000) return end(413, {})
-  let said: { [name: string]: unknown }
-  try {
-    const signers = createLocalJWKSet(JSON.parse(readFileSync(signersFile, 'utf8')))
-    // How long a paper counts is written in it by whoever signs it (`security-guardrails/approval/calls.ts`), and nowhere here.
-    said = (await jwtVerify(paper, signers, { issuer: 'approval', audience: 'people', typ: 'order+jwt', algorithms: ['EdDSA'], requiredClaims: ['jti', 'exp'] })).payload
-  } catch (error) { say('error', String(error)); return end(403, { error: 'refused' }) }
-  if (said.order !== 'out' && said.order !== 'in') return end(400, { error: 'an order is out or in' })
-  for (const [old, { until }] of taken) if (until < Date.now()) taken.delete(old)
-  const id = String(said.jti), had = taken.get(id), work = had?.work ?? oneAtATime(() => order(String(said.name), said.order === 'out', String(said.by)))
-  if (!had) taken.set(id, { work, until: Number(said.exp) * 1000 + 60_000 })
-  try {
-    await work
-    if (had) return end(409, { error: 'this order was carried out already' })
-    end(200, {})
-  } catch (error) {
-    if (error instanceof Nobody) { say('error', error.message); return end(404, { error: error.message }) }
-    if (taken.get(id)?.work === work) taken.delete(id)      // the paper is good and the sign-in is not there: the same paper counts when Pave brings it once more
-    if (!had) say('error', `${said.name} is not ${said.order} yet: ${(error as Error).message}`)
-    end(503, { error: 'the sign-in does not answer, bring this order again' })
-  }
-}).listen(Number(env('PORT', '8080')))
+  for await (const part of request) if ((paper += part).length > 200_000) return end(413, {})      // Pave takes no longer one either
+  end(...await people.take(paper))
+}).listen(Number(env('PORT', '8080')), process.env.HOST)
 
 let trouble = ''
 for (;;) {
-  const now = await oneAtATime(look).then(() => '', error => (error as Error).message)
+  const now = await people.look().then(() => '', error => (error as Error).message)
   if (now !== trouble) say(now ? 'error' : 'info', now || 'it works again')          // once, not every half minute
-  if (now) state.problems = [now]      // /ready says it too
+  if (now) people.state.problems = [now]      // /ready says it too
   trouble = now
   await new Promise(done => setTimeout(done, Number(env('EVERY_MS', '30000'))))
 }

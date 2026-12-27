@@ -57,6 +57,7 @@ start() {
   k platform -n sign-in rollout status deploy/keycloak --timeout=600s
   if people_image; then
     k platform -n sign-in rollout status deploy/people --timeout=180s || echo "people does not run yet. See its words: kubectl --context k3d-platform -n sign-in logs deploy/people"
+    [ -n "$(k platform -n sign-in get configmap people-out -o jsonpath='{.data.approval\.yaml}')" ] || echo "Nobody comes in until the list people-out says who is out. How to write the first one: kubectl --context k3d-platform -n sign-in logs deploy/people"
   fi
   # Keycloak keeps these words in its database, and reads them from there. So another App for the sign-in comes in only this way, and its secret would come in without its number.
   if [ -n "$realm_before" ] && [ "$realm_before" != "$(realm_words)" ]; then settings; fi
