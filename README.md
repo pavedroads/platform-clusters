@@ -12,6 +12,8 @@ Which namespace is it? Pave runs in `pave`, its cell maker in `flux-system`, Ope
 
 Everything that has to run before the first app can: one cluster for the platform itself, one for development and staging, one for production. Beside them stand our own stores of images and files, and one door for every name. On its own machine, out of reach of all three, a yes becomes a signature.
 
+All of this stands on one computer, so when that one stops, everything stops. How we would build it for real customers, over three zones with a network each, stands in the handbook: [High availability over three zones](https://pavedroads.github.io/company-handbook/understand/high-availability/).
+
 It is made for Platform. Nobody who writes an app needs it: they use the portal, or the command `pave`.
 
 ## Try it
