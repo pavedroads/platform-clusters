@@ -39,7 +39,7 @@ platform           625  sign-in (Keycloak)                                      
 platform            52  what brings people from company-org to the sign-in        measured
 platform           250  two PostgreSQL with their helper for copies               measured 91 + 38 for Pave and 81 for the sign-in, whose helper is new
 platform            53  CloudNativePG and its helper for copies                   measured 37 + 16
-platform           225  Pave: API, cell maker, release controller                 measured 199
+platform           360  Pave: API, cell maker, release controller                 measured 209 + 86 + 62, 27 December 2026. The API takes 110 more for a minute when a tool gets a version
 platform            46  Flux, two programs                                        measured 25 + 21
 platform            48  Kyverno, one copy                                         measured
 platform            42  the program that brings blocked images                    measured

@@ -97,7 +97,7 @@ spec:
             httpGet: {path: /health, port: http}
             periodSeconds: 30
             timeoutSeconds: 5
-          resources: {requests: {cpu: 20m, memory: 128Mi}, limits: {memory: 320Mi}}
+          resources: {requests: {cpu: 20m, memory: 128Mi}, limits: {memory: 512Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts:
             - {name: settings, mountPath: /etc/pave, readOnly: true}
@@ -119,8 +119,9 @@ spec:
           projected:
             sources:
               - serviceAccountToken: {path: token, audience: "http://login.pavedroads.localhost:7080/realms/pavedroads", expirationSeconds: 600}
+        # Pave looks at the files of a version of our tools here, one after the other. One may have 200 MB (`LARGEST` in platform-cli/api/tools.ts).
         - name: tmp
-          emptyDir: {sizeLimit: 128Mi}
+          emptyDir: {sizeLimit: 256Mi}
 ---
 apiVersion: v1
 kind: Service
