@@ -188,8 +188,15 @@ export const namespaces = /** @type {const} */ ({
 
 // ---------------------------------------------------------------- GitHub
 
-/** Our five Apps. On GitHub each name begins with "pavedroads-". */
-export const githubApps = /** @type {const} */ ({ pave: 6385407, 'pave-approval': 6385411, 'org-admin': 6385413, 'org-settings': 6385415, porthos: 6385416 })
+/** Our six Apps, by the number that GitHub gave each one. There each name begins with "pavedroads-". */
+export const githubApps = /** @type {const} */ ({ pave: 6385407, 'pave-approval': 6385411, 'org-admin': 6385413, 'org-settings': 6385415, 'security-scanning': 6385416, 'sign-in': 6417790 })
+/** The account of each robot that writes on GitHub: five Apps of ours (`sign-in` writes nothing), and three robots of GitHub's own. A name can change, and can go to somebody else. A number can't. */
+export const robots = /** @type {const} */ ({ pave: 373334347, 'pave-approval': 373334378, 'org-admin': 373334461, 'org-settings': 373334532, 'security-scanning': 373334552, 'github-actions': 41898282, dependabot: 49699333, 'web-flow': 19864447 })
+/** Was it one of these robots? `account` is what GitHub shows as the user, sender, actor, author or committer. One without a number is nobody. @param {unknown} account @param {(keyof typeof robots)[]} names */
+export const isRobot = (account, ...names) => {
+  const { id } = /** @type {{ id?: unknown }} */ (account ?? {})
+  return typeof id === 'number' && names.some(name => robots[name] === id)
+}
 /** The one check that a rule on main asks for. Only the App pave-approval can set it. */
 export const approvalCheck = 'approval'
 /** Our own check, as GitHub shows it. */
@@ -256,7 +263,7 @@ export const title = name => name.charAt(0).toUpperCase() + name.slice(1)
 
 export const words = {
   apiVersion, organisation, kinds, environments, tiers, dataWords, componentTypes, resourceTypes, sizes, everybodyWords, longestName, roles, rolesOfOneTeam, defaults, imageUses, rulePlaces,
-  agentLevels, agentMay, noSecondPerson, tools, plain, ourThings, programs, takenWords, takenEndings, address, addresses, stores, site, handbook, noWords, alarmWords, signIn, groups, namespaces, githubApps, approvalCheck, ownChecks, labels, releaseWords, events, lines, asks,
+  agentLevels, agentMay, noSecondPerson, tools, plain, ourThings, programs, takenWords, takenEndings, address, addresses, stores, site, handbook, noWords, alarmWords, signIn, groups, namespaces, githubApps, robots, approvalCheck, ownChecks, labels, releaseWords, events, lines, asks,
   request, release, clusterLabels, recordStates, recordNotes, recordPrefixes, exitCodes, failures, statements
 }
 
