@@ -26,6 +26,14 @@ is "the entrance page answers" "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -
 is "a name nobody has" "$(code nobody)" 404
 is "the approval page is not here" "$(code approve)" 421
 has "the portal answers" "$(code portal)" '^\(200\|30[1278]\)$'
+# With which App do real people sign in? Keycloak names it on the way to GitHub, before anybody signs in. The cookie goes by hand, because curl takes no "Secure" one over http.
+app_at_the_sign_in() {
+  local said way=http://127.0.0.1:7080 host="Host: login.pavedroads.localhost:7080"
+  said=$(curl -s -m 20 -o /dev/null -D - -H "$host" "$way/realms/pavedroads/protocol/openid-connect/auth?client_id=pave&response_type=code&scope=openid&state=s&redirect_uri=http://127.0.0.1/callback&code_challenge_method=S256&code_challenge=$(printf 'A%.0s' {1..43})&kc_idp_hint=github" | tr -d '\r')
+  said=$(curl -s -m 20 -o /dev/null -D - -H "$host" -H "Cookie: $(sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' <<<"$said" | paste -sd';')" "$way$(sed -n 's|^location: http://[^/]*||Ip' <<<"$said")")
+  sed -n 's|^location: https://github.com/.*[?&]client_id=\([^&]*\).*|\1|Ip' <<<"$said" | tr -d '\r'
+}
+[ ! -s "$CLUSTERS_SECRETS/sign-in/github-client-id" ] || is "real people sign in with the App whose number we brought" "$(app_at_the_sign_in || true)" "$(<"$CLUSTERS_SECRETS/sign-in/github-client-id")"
 for c in "${CLUSTERS[@]}"; do
   has "$c: a pod reaches the door" "$(ask "$c" curl -s -m 10 -H 'Host: door.pavedroads.localhost' http://door.pavedroads.internal:7080/)" "the door is open"
   has "$c: a pod does not get the name of the approval page" "$(ask "$c" nslookup approve.pavedroads.localhost)" "NXDOMAIN\|can't resolve\|can't find"
