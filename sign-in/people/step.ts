@@ -1,5 +1,5 @@
 // One comparison: what company-org says against what the sign-in has. Returns what was done, in plain lines.
-import { WAS_GUEST, type Keycloak } from './keycloak.ts'
+import { comesIn, outByNumber, stronger, WAS_GUEST, type Keycloak } from './keycloak.ts'
 import { onlyANumber, tooMany, type Said } from './org.ts'
 
 export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string): Promise<string[]> {
@@ -12,7 +12,7 @@ export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string
     new Map([...said.people.values()].filter(p => !p.away).map(p => [p.name, p.groups])),
   )
   const hold = held.length > 0 && held.join() !== agreed
-  const done: string[] = []
+  const done: string[] = [], out = outByNumber(now.values()), keepsOut = (number?: string) => number ? out.get(number) : undefined
   if (hold) done.push(`HELD, too many would go. One of Security has to agree to exactly: ${held.join()}`)
 
   for (const u of now.values()) {
@@ -20,8 +20,11 @@ export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string
     const p = said.people.get(u.name), guest = u.groups.includes('guests')
     if (!p || (guest && onlyANumber(p))) {
       if (u.enabled || u.number) { await keycloak.out(u, guest ? WAS_GUEST : undefined); done.push(`${u.name} is out: ${guest ? 'their time as a guest is over' : 'no line any more'}`) }
-    } else if (await keycloak.mend(p, u)) done.push(`${u.name} is put right`)
+    } else if (await keycloak.mend(p, { ...u, putOut: stronger(u.putOut, keepsOut(p.number)) })) done.push(`${u.name} is put right`)
   }
-  for (const p of said.people.values()) if (!now.has(p.name)) { await keycloak.add(p); done.push(`${p.name} is new`) }
+  for (const p of said.people.values()) if (!now.has(p.name)) {
+    const putOut = keepsOut(p.number)
+    await keycloak.add(p, putOut); done.push(`${p.name} is new${comesIn(p, putOut) || p.away ? '' : ', and stays out: the same account was put out under another name'}`)
+  }
   return done
 }

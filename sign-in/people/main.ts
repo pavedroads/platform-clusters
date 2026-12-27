@@ -4,8 +4,8 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { createLocalJWKSet, jwtVerify } from 'jose'
 import { parse } from 'yaml'
-import { account, Keycloak, reach } from './keycloak.ts'
-import { headOf, untar, whatOrgSays } from './org.ts'
+import { account, Keycloak, numberOf, outByNumber, reach, stronger } from './keycloak.ts'
+import { headOf, type Person, untar, whatOrgSays } from './org.ts'
 import { bringInStep } from './step.ts'
 
 const env = (name: string, otherwise?: string) => process.env[name] ?? otherwise ?? (() => { throw new Error(`${name} is not set`) })()
@@ -48,7 +48,9 @@ async function look() {
 async function writeDown() {
   const list = env('OUT_LIST', '')
   if (!list) return
-  const out = [...(await keycloak.everybody()).values()].filter(u => u.putOut).map(u => `${u.name}: ${JSON.stringify(u.putOut)}\n`).sort().join('')
+  // By the name, and by the number of the account, which stays when the name changes. No name has a blank in it.
+  const all = [...(await keycloak.everybody()).values()], lines = [...all.filter(u => u.putOut).map(u => [u.name, u.putOut]), ...[...outByNumber(all)].map(([number, word]) => [`number ${number}`, word])]
+  const out = lines.map(([who, word]) => `${who}: ${JSON.stringify(word)}\n`).sort().join('')
   const answer = await reach(list, {
     method: 'PATCH', signal: AbortSignal.timeout(10_000), body: JSON.stringify({ data: { out } }),
     headers: { authorization: `Bearer ${readFileSync(env('CLUSTER_PASS_FILE', '/var/run/secrets/cluster/token'), 'utf8').trim()}`, 'content-type': 'application/merge-patch+json' },
@@ -59,15 +61,17 @@ async function writeDown() {
 class Nobody extends Error {}
 
 async function order(name: string, out: boolean, by: string) {
-  const who = (await keycloak.everybody()).get(name)
+  const all = await keycloak.everybody(), who = all.get(name)
   if (!who) throw new Nobody(`${name} has no account here`)
+  // Whatever keeps them out, also where it stands under another name of the same account.
+  const kept = [...all.values()].filter(u => u.putOut && (u === who || (numberOf(u) && numberOf(u) === numberOf(who))))
   if (out) await keycloak.out(who, `${new Date().toISOString()} by ${by}`)
   else {
     // Whoever is not out stays as they are: letting them in again would sign them out for a moment.
-    if (who.putOut) { await keycloak.letBackIn(who); state.compared = 0 }
+    for (const u of kept) { await keycloak.letBackIn(u); state.compared = 0 }
     // Their line opens the door, and it is read at once. Before that nobody says that they are in.
     if (!state.compared) await look()
-    if (!who.putOut) return say('info', `${by} lets ${name} in, and nothing keeps them out here`)
+    if (!kept.length) return say('info', `${by} lets ${name} in, and nothing keeps them out here`)
   }
   say('warn', `${name} was ${out ? 'put out' : 'let back in'} by ${by}`)
   await writeDown().catch(error => { say('error', error.message); state.compared = 0 })      // the order counts already. The next look writes the list
@@ -93,12 +97,14 @@ if (word === 'files') {
     process.exit(1)
   }
   const from = name, to = by, people = [...(await saidAt(await headNow())).people.values()]
+  // Whoever stands on the list is out, also when somebody wrote no word behind it.
+  const listed = (who: string) => Object.hasOwn(out, who) ? String(out[who] || 'by hand') : undefined, putOut = (p: Person) => stronger(listed(p.name), listed(`number ${p.number}`))
   const realm = JSON.parse(readFileSync(join(from, 'pavedroads-realm.json'), 'utf8'))
   realm.groups = [...new Set(people.flatMap(p => p.groups))].sort().map(group => ({ name: group }))
   writeFileSync(join(to, 'pavedroads-realm.json'), JSON.stringify(realm))
   copyFileSync(join(from, 'pavedroads-users-0.json'), join(to, 'pavedroads-users-0.json'))
-  writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed, out[p.name] === undefined ? undefined : String(out[p.name]))) }))
-  say('info', `${people.length} people are written down for Keycloak, and ${people.filter(p => out[p.name] !== undefined).length} of them stand on the list of those who are out`)
+  writeFileSync(join(to, 'pavedroads-users-1.json'), JSON.stringify({ realm: 'pavedroads', users: people.map(p => account(p, seed, putOut(p))) }))
+  say('info', `${people.length} people are written down for Keycloak, and ${people.filter(putOut).length} of them stand on the list of those who are out`)
   process.exit(0)
 }
 
