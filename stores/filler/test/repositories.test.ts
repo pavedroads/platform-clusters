@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { appRepository, namesOf } from "../../../words.js";
 import { NAMES } from "../../../test/names.ts";
 import type { Line } from "../fill.ts";
-import { Org, apps, own } from "../repositories.ts";
+import { CompanyOrg, apps, own } from "../repositories.ts";
 
 const list = `# Every repository, and the one team that answers for it.
 .github: platform
@@ -64,13 +64,13 @@ test("while GitHub is silent the last list counts, and also when it sends someth
   const server = createServer((_, answer) => { answer.statusCode = status; answer.end(sends); }).listen(0, "127.0.0.1");
   t.after(() => { server.closeAllConnections(); server.close(); });
   await new Promise(done => server.once("listening", done));
-  const org = new Org(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
-  assert.equal((await org.apps(nobody)).length, 11);
+  const companyOrg = new CompanyOrg(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
+  assert.equal((await companyOrg.apps(nobody)).length, 11);
   status = 503;
-  await assert.rejects(org.apps(nobody), /503/);
+  await assert.rejects(companyOrg.apps(nobody), /503/);
   status = 200; sends = "<html>a moment, please</html>\n";
-  await assert.rejects(org.apps(nobody), /names no app/);
-  assert.equal(org.known.length, 11);
+  await assert.rejects(companyOrg.apps(nobody), /names no app/);
+  assert.equal(companyOrg.known.length, 11);
 });
 
 test("our store waits for a slow layer as long as the filler does", () => {
