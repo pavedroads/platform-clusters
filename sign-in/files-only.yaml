@@ -1,7 +1,9 @@
 # The second way: Keycloak without a database, and nobody asks its admin interface. The program "people" writes everybody into files before each start.
 # A changed team file counts after a restart, and then everybody signs in again:
 #   kubectl --context k3d-platform -n sign-in rollout restart deploy/keycloak
-# Whoever is on the list people-out stays out. Can nobody read it, or does a line in it fit nobody? Then nobody comes in at all, and the first lines of Keycloak's pod say what to mend.
+# Whoever is on the list people-out stays out. Can nobody read it, or does a name in it fit nobody? Then nobody comes in at all, and the first lines of Keycloak's pod say what to mend.
+# They also name each number that no account here has. Most of these are of somebody whose line has gone too. But a wrong number keeps nobody out, so read these lines after each start.
+# Whoever has a number and no team stays out here. Whose time as a guest is over stands only in the database, so nobody can tell whether they were one.
 # Nobody takes a new list of the approval page here. To put somebody out, write the number of their account on GitHub into the list by hand, and start Keycloak anew. An invented person has no number, and goes by the name:
 #   kubectl --context k3d-platform -n sign-in patch configmap people-out --type merge -p '{"data":{"4711":"put out by hand"}}'
 spec:

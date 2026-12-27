@@ -89,8 +89,8 @@ export class Keycloak {
     for (let first = 0; ; first += 100) {
       const some = await this.#ask('GET', `/users?briefRepresentation=false&first=${first}&max=100`)
       for (const u of some) {
-        if (u.username.startsWith('service-account-')) continue
         const [groups, links] = await Promise.all([this.#ask('GET', `/users/${u.id}/groups?max=500`), this.#ask('GET', `/users/${u.id}/federated-identity`)])
+        if (u.username.startsWith('service-account-') && !links.length && !u.attributes?.mark) continue      // a program, and nobody of ours
         all.set(u.username, {
           id: u.id, name: u.username, enabled: u.enabled,
           number: links.find((l: any) => l.identityProvider === 'github')?.userId,

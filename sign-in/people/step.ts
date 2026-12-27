@@ -1,19 +1,22 @@
 // One comparison: what company-org says against what the sign-in has. Whoever is on the list `people-out` is shut before that, and nothing here opens them.
 import type { Keycloak } from './keycloak.ts'
-import { whoIs } from './list.ts'
+import { linesFor } from './list.ts'
 import { onlyANumber, type Person, type Said, tooMany } from './org.ts'
 
-/** Shuts every account that is on the list. One that can't be shut now does not hold up the others. */
-export async function keepOut(out: Map<string, string>, keycloak: Keycloak): Promise<{ done: string[], failed: string[] }> {
-  const done: string[] = [], failed: string[] = []
-  for (const u of (await keycloak.everybody()).values()) if (out.has(whoIs(u))) {
-    try { if (await keycloak.shut(u)) done.push(`${u.name} is out: ${out.get(whoIs(u))}`) } catch (error) { failed.push(`${u.name} is not shut yet: ${(error as Error).message}`) }
+const whoIs = (one: { name: string, number?: string }): string => one.number ?? one.name
+
+/** Shuts every account that is on the list. One that can't be shut now does not hold up the others: `failed` says why, for each line that means it. */
+export async function keepOut(out: Map<string, string>, keycloak: Keycloak): Promise<{ done: string[], failed: Map<string, string> }> {
+  const done: string[] = [], failed = new Map<string, string>()
+  for (const u of (await keycloak.everybody()).values()) {
+    const lines = linesFor(u).filter(line => out.has(line))
+    try { if (lines.length && await keycloak.shut(u)) done.push(`${u.name} is out: ${out.get(lines[0])}`) } catch (error) { for (const line of lines) failed.set(line, `${u.name} is not shut yet: ${(error as Error).message}`) }
   }
   return { done, failed }
 }
 
-/** Returns what was done, in plain lines, and why somebody is not in. `keptOut` says what stands on the list at that moment. */
-export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string, keptOut: (who: string) => Promise<string | undefined>): Promise<{ done: string[], why: Map<string, string> }> {
+/** Returns what was done, in plain lines, and why somebody is not in. `keptOut` says what the list has about somebody, and `opens` says that their account is about to open. */
+export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string, keptOut: (p: Person, opens: boolean) => Promise<string | undefined>): Promise<{ done: string[], why: Map<string, string> }> {
   const now = await keycloak.everybody()
   if (!said.accounts && [...now.values()].some(u => u.number)) throw new Error('accounts.yaml is empty, but real accounts are signed up. Nothing was changed')
   const stays = (groups: string[]) => groups.some(g => said.waiting.some(t => g === t || g.startsWith(`${t}-`)))
@@ -41,12 +44,11 @@ export async function bringInStep(said: Said, keycloak: Keycloak, agreed: string
     left.add(u.name)
   }
   for (const p of said.people.values()) if (!left.has(p.name)) {
-    const u = now.get(p.name), who = whoIs(p)
-    // Whoever is in stays in. To open an account, also for another number, takes one more look at the list.
-    const shut = p.away ? 'their line says that they are away' : wasGuest(p) ? OVER : u?.enabled && u.number === p.number ? undefined : await keptOut(who)
-    if (shut) why.set(who, shut)
+    const u = now.get(p.name)
+    const shut = p.away ? 'their line says that they are away' : wasGuest(p) ? OVER : await keptOut(p, !u?.enabled || u.number !== p.number)
+    if (shut) why.set(whoIs(p), shut)
     if (!u) { await keycloak.add(p, !shut); done.push(`${p.name} is new${shut && !p.away ? `, and not in: ${shut}` : ''}`) }
-    else if (await keycloak.mend(p, u, !shut)) done.push(`${p.name} is put right`)
+    else if (await keycloak.mend(p, u, !shut)) done.push(`${p.name} is ${shut && u.enabled ? `out: ${shut}` : 'put right'}`)
   }
   return { done, why }
 }

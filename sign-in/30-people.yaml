@@ -110,6 +110,7 @@ apiVersion: v1
 kind: Service
 metadata: {name: people, namespace: sign-in}
 spec:
+  publishNotReadyAddresses: true      # it is ready when it has read GitHub, and whoever has to go does not wait for that
   selector: {app.kubernetes.io/name: people}
   ports:
     - {name: http, port: 8080, targetPort: http}
