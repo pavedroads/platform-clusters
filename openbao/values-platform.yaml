@@ -1,4 +1,4 @@
-# OpenBao 2.7.4 in "platform", chart openbao 0.30.9: the key service of Pave. It holds one key, that of the App "pave", and signs with it.
+# OpenBao 2.7.4 in "platform", chart openbao 0.30.9: the key service of Pave. It holds one key, that of Pave's App at GitHub ("platform"), and signs with it.
 # Nobody gets the key out again: it can only be brought in, once. It opens itself after a start, and sets itself up at the first start, like the stores of the planes.
 fullnameOverride: openbao
 injector: {enabled: false}

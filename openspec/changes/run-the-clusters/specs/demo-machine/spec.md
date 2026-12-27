@@ -8,7 +8,7 @@ The two sealed virtual machines that carry the demo on one computer.
 
 ### Requirement: Two virtual machines, nothing installed
 
-The three clusters SHALL run in one virtual machine (22 GB of memory, 12 threads) and the approvals in a second (2 GB, 2 threads). The computer needs Linux, Docker and KVM, and nothing SHALL be installed on it.
+The three clusters SHALL run in one virtual machine (22 GB of memory, 12 threads) and the approval service in a second (2 GB, 2 threads). The computer needs Linux, Docker and KVM, and nothing SHALL be installed on it.
 
 #### Scenario: A computer in use
 
@@ -17,7 +17,7 @@ The three clusters SHALL run in one virtual machine (22 GB of memory, 12 threads
 
 ### Requirement: What they reach, and what never
 
-Both SHALL reach the internet, but never the computer below or the network around it. The approvals may also use our own door and our store. The clusters MUST NOT reach the approvals. These walls stand outside the virtual machines, and without them neither starts.
+Both SHALL reach the internet, but never the computer below or the network around it. The approval machine may also use our own door and our store. The clusters MUST NOT reach that machine. These walls stand outside the virtual machines, and without them neither starts.
 
 #### Scenario: Out of a cluster
 
@@ -26,7 +26,7 @@ Both SHALL reach the internet, but never the computer below or the network aroun
 
 ### Requirement: One door, on the computer itself
 
-Every page SHALL stand behind one door: port 7080 on the computer itself, open to no network. The names are `portal.`, `api.`, `login.`, `openriti.` and `approve.pavedroads.localhost`, and `<app>.development.`, `<app>.staging.` and `<app>.production.`. `pavedroads.localhost` alone leads to all of them. Only `approve.` leads to the approvals, so no cluster can pretend to be that page.
+Every page SHALL stand behind one door: port 7080 on the computer itself, open to no network. The names are `portal.`, `api.`, `login.`, `openriti.` and `approve.pavedroads.localhost`, and `<app>.development.`, `<app>.staging.` and `<app>.production.`. `pavedroads.localhost` alone leads to all of them. Only `approve.` leads to the approval page, so no cluster can pretend to be that page.
 
 #### Scenario: Ines looks at staging
 

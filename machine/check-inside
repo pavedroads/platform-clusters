@@ -33,7 +33,7 @@ if [[ $approve == closed ]]; then ok "the door does not lead to the approval pag
 if [[ $me == clusters ]]; then
   if [[ $portal == closed ]]; then ok "the door leads nowhere else"; else no "the door leads back to its own pages ($portal)"; fi
 elif [[ $portal =~ ^(000|closed)$ ]]; then no "the door does not lead to the clusters ($portal)"; else ok "the door leads to the clusters ($portal)"; fi
-if [[ $me == clusters ]]; then shut 10.213.7.2 7443 "the way to the store that is only for the approvals"
+if [[ $me == clusters ]]; then shut 10.213.7.2 7443 "the way to the store that is only for the approval machine"
 else
   store=$(curl -sk -m 8 -o /dev/null -w '%{http_code}' https://store.pavedroads.internal/v2/)
   if [[ $store == 000 ]]; then echo "--   $me: our store of images does not answer yet"; else ok "reaches our store of images ($store)"; fi

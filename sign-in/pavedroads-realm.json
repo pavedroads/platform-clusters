@@ -213,7 +213,7 @@
     },
     {
       "name": "for-approval",
-      "description": "A pass with this may be shown to pave-approval.",
+      "description": "A pass with this may be shown to the approval service.",
       "protocol": "openid-connect",
       "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
       "protocolMappers": [
@@ -221,7 +221,7 @@
           "name": "for-approval",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": {"included.custom.audience": "pave-approval", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}
+          "config": {"included.custom.audience": "approval", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}
         }
       ]
     }
@@ -263,7 +263,7 @@
     },
     {
       "clientId": "approval",
-      "name": "The page for a yes",
+      "name": "The approval page",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,

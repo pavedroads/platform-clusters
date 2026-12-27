@@ -1,7 +1,7 @@
 // One address for everything. Many files can't read a setting, so they carry it, and this looks whether they all carry the same.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { address, addresses, namespaces } from '@pavedroads/specs/words'
+import { address, addresses, namespaces } from '@pavedroads/company-specs/words'
 import { files, text } from './files.ts'
 
 const setting = (name: string) => new RegExp(`^${name}=(\\S+)`, 'm').exec(text('settings.env'))?.[1]

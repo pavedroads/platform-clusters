@@ -13,8 +13,8 @@ test('nobody changed a file that belongs to another repository', () => {
 })
 
 test('the words that the last check and the filler share with everybody are those of the version in package.json', () => {
-  assert.equal(text('words.js'), readFileSync(`${root}node_modules/@pavedroads/specs/words.js`, 'utf8'), 'copy words.js again, and write its commit and its sum into COPIES')
-  const pinned = JSON.parse(text('package.json')).devDependencies['@pavedroads/specs'].split('#')[1]
+  assert.equal(text('words.js'), readFileSync(`${root}node_modules/@pavedroads/company-specs/words.js`, 'utf8'), 'copy words.js again, and write its commit and its sum into COPIES')
+  const pinned = JSON.parse(text('package.json')).devDependencies['@pavedroads/company-specs'].split('#')[1]
   assert.ok(pinned.startsWith(/^words\.js\s+company-specs\/words\.js\s+([0-9a-f]{7,40})\s/m.exec(text('COPIES'))![1]!), 'COPIES names another commit than package.json')
 })
 

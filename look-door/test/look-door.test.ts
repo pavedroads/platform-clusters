@@ -11,7 +11,7 @@ const TOOL = `store.pavedroads.internal/pavedroads/look@sha256:${'f4'.repeat(32)
 const approval = generateKeyPairSync('ec', { namedCurve: 'P-256' }), stranger = generateKeyPairSync('ec', { namedCurve: 'P-256' }), permitKey = approval.publicKey.export({ type: 'spki', format: 'pem' }) as string
 const rules = { tool: TOOL, environments: ['production'], permitKey }
 
-/** A permit as pave-approval makes it, right for Yuki's look unless `more` says otherwise. */
+/** A permit as the approval service makes it, right for Yuki's look unless `more` says otherwise. */
 function permit(more: object = {}, key = approval.privateKey, type = 'https://pavedroads.dev/evidence/permit/v1', subject = DIGEST) {
   const now = Date.now(), predicate = { app: 'refunds', environment: 'production', person: 'yuki-tanaka', approvedBy: 'sofia-marques', record: 'R-1094', image: DIGEST, timestamp: new Date(now).toISOString(), end: new Date(now + 3_600_000).toISOString(), ...more }
   const text = Buffer.from(JSON.stringify({ _type: 'https://in-toto.io/Statement/v1', subject: [{ name: 'ghcr.io/pavedroads/look', digest: { sha256: subject.slice(7) } }], predicateType: type, predicate })), payloadType = 'application/vnd.in-toto+json'

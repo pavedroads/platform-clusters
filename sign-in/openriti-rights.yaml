@@ -1,5 +1,5 @@
 # Who may do what in OpenRiti. The groups come from the team files, through the sign-in. Nobody makes, changes or removes anything here by hand.
-# Engineer and approver are equal in OpenRiti: what an approver may do more stands in pave-approval.
+# Engineer and approver are equal in OpenRiti: the approval service decides what more an approver may do.
 # Product reads no lines, as in Pave. So a team stands here twice, as its engineers and as its approvers, and never as the whole team.
 apiVersion: openriti.dev/v1alpha1
 kind: ClusterAuthzRole

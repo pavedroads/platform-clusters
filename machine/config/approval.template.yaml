@@ -1,6 +1,6 @@
 #cloud-config
-# What the machine for the approvals is given at its first start. KEYS is filled in by `machine up`.
-# On it: pave-approval, OpenBao and the check from outside. No Docker, and nothing else.
+# What the approval machine is given at its first start. KEYS is filled in by `machine up`.
+# On it: the approval service, OpenBao and the check from outside. No Docker, and nothing else.
 users:
   - name: demo
     shell: /bin/bash
