@@ -4,7 +4,7 @@ backstage:
   image:
     # From our signed store. The word before the @ says which `platform-cli` it was made from: a version, or a commit when a person wrote this line. Only the digest counts.
     repository: store.pavedroads.internal/pavedroads/portal
-    tag: 2709c91@sha256:a0846fb9f90ce49a9dfb461c71b6cd483f17e29c3dc234101ad27766df9e0a3b
+    tag: 1d2252d@sha256:3e39a7d5cab87dbd06da02beffcb73432a1dd7967243dfa85a5b1136656dc41d
   podSecurityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
   containerSecurityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
   extraEnv:                                       # takes the place of the whole list in openriti/values-control-plane.yaml
