@@ -25,7 +25,7 @@ function letter(record: string, environment: string, more: Partial<Letter> = {})
   return { record, ...where, sealed: seal(VALUE, box.open, place(environment)), ...more }
 }
 
-/** A permit as pave-approval makes it, right for this letter unless `more` says otherwise. */
+/** A permit as the approval service makes it, right for this letter unless `more` says otherwise. */
 function permit(l: Letter, more: object = {}, key = approval.privateKey, type = 'https://pavedroads.dev/evidence/permit/v1') {
   const digest = digestOf(l.sealed), now = Date.now()
   const predicate = { app: l.app, environment: 'production', secret: `${l.component}/${l.name}`, sealed: digest, record: l.record, approvedBy: 'owen-price', timestamp: new Date(now).toISOString(), end: new Date(now + 600_000).toISOString(), ...more }

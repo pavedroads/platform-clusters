@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { type Seen, all, copyImage, round } from "../fill.ts";
+import { namesOf } from "../../../words.js";
 import { MANIFEST } from "../registry.ts";
 import { apps } from "../repositories.ts";
 import { type Fake, fakeRegistry } from "./fake-registry.ts";
@@ -87,8 +88,9 @@ describe("our own store is filled", () => {
 });
 
 describe("The repository gets another name", () => {
-  const NEW = "pavedroads/product-api-refunds", MIDDLE = "pavedroads/app-api-refunds", tell = (line: string): void => { said.push(line); };
-  const before = apps("refunds: checkout\n", tell), then = apps("product-api-refunds: checkout\n", () => assert.fail());
+  // Every name that this repository has had, the newest first. The old ones go when nothing in production was signed under them any more.
+  const names = namesOf("product-api-refunds") as [string, string, string], [NEW, MIDDLE] = names.map(name => `pavedroads/${name}`) as [string, string], tell = (line: string): void => { said.push(line); };
+  const before = apps(`${names[2]}: checkout\n`, tell), then = apps(`${names[0]}: checkout\n`, () => assert.fail());
   const way = (): { from: Fake["registry"]; to: Fake["registry"] } => ({ from: github.registry, to: store.registry });
 
   test("what lies under each name that it has had goes to the app", async () => {

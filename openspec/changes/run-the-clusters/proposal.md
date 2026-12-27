@@ -26,7 +26,7 @@ Teams need a place for their apps where a mistake or a break-in in one spot stay
 - `app-network`: closed walls, three gateways, calls counted and shared out
 - `signals`: lines, figures and traces, who may read them and for how long
 - `alarms`: when a person is called, who, and how
-- `approval-machine`: `pave-approval`, the key service, the check from outside
+- `approval-machine`: the approval service, the key service, the check from outside
 
 ### Modified Capabilities
 

@@ -2,13 +2,13 @@
 
 ## Purpose
 
-A small virtual machine of its own, owned by Security. It holds three keys: for permits, for what `pave-approval` asks Pave, and for its App on GitHub. Who must say yes: `security-guardrails/approval`.
+A small virtual machine of its own, owned by Security, for the approval service: the program behind the page where people say yes. The machine holds three keys: for permits, for what the service asks Pave, and for its App on GitHub. Who must say yes: `security-guardrails/approval`.
 
 ## ADDED Requirements
 
 ### Requirement: It shares nothing with the clusters
 
-`pave-approval`, the key service and the check from outside SHALL run on this machine, and nothing else. No account, key or password of a cluster SHALL open it, and it holds none that opens a cluster.
+The approval service, the key service and the check from outside SHALL run on this machine, and nothing else. No account, key or password of a cluster SHALL open it, and it holds none that opens a cluster.
 
 #### Scenario: Somebody holds the platform cluster
 
@@ -30,21 +30,21 @@ A new version of its own programs SHALL never come in by itself: one person from
 
 #### Scenario: Somebody holds GitHub
 
-- **WHEN** a changed `pave-approval` gets into main of `security-guardrails`, and our own build signs it
+- **WHEN** a changed version of the approval service gets into main of `security-guardrails`, and our own build signs it
 - **THEN** the machine still runs the old one
 
 ### Requirement: A key signs, and never leaves
 
-Nobody, not even `pave-approval`, SHALL be able to read a key. It asks the key service to sign, for its own purpose only, and each signature is written down.
+Nobody, not even the approval service, SHALL be able to read a key. It asks the key service to sign, for its own purpose only, and each signature is written down.
 
-#### Scenario: A break-in at pave-approval
+#### Scenario: A break-in at the approval service
 
-- **WHEN** somebody who controls `pave-approval` asks for the key itself
+- **WHEN** somebody who controls the approval service asks for the key itself
 - **THEN** the key service refuses, so they can sign nothing more once they are thrown out
 
 ### Requirement: Two people open it by hand
 
-When `pave-approval` can't do its work, the key service SHALL open at the console for one hour, to one person from Security and one from Platform together, each with a second factor. Both names stand on everything they sign. While only Pave is down, the page is enough (`security-guardrails/approval`).
+When the approval service can't do its work, the key service SHALL open at the console for one hour, to one person from Security and one from Platform together, each with a second factor. Both names stand on everything they sign. While only Pave is down, the page is enough (`security-guardrails/approval`).
 
 #### Scenario: The sign-in is down
 

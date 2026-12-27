@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
-import * as words from '@pavedroads/specs/words'
+import * as words from '@pavedroads/company-specs/words'
 import { render, security, type Values } from '../rules/render.ts'
 import { type Fake, fakeRegistry } from '../stores/filler/test/fake-registry.ts'
 import { text } from './files.ts'
@@ -25,6 +25,8 @@ const six = { payments: 'product-api-payments', refunds: 'product-api-refunds', 
 /** GitHub's number of their repositories. It stays when the name changes. */
 const numbers: Record<string, string> = { payments: '1510925773', refunds: '1510921210', payouts: '1510923236', ledger: '1510913516', 'merchant-app': '1510921023', 'practice-letters': '1510902153' }
 const { appOf, appRepository, componentTypes, namesOf } = words
+/** What the repository of an app was called before, and the first name of the shared build. These names go when nothing in production was signed under them any more. */
+const older = (app: string, type = 'api') => `app-${type}-${app}`, firstBuild = 'workflows'
 const LONG = 'pre-production-of-us'      // no environment of ours is so long that its name is cut, but the engine would cut it
 const places = { nonprod: ['development', 'staging', LONG], production: ['production'] }
 /** The place of an app in an environment, the way the engine names it. */
@@ -92,18 +94,18 @@ describe('whose image is it', { skip }, () => {
   test('An image from before', async () => {
     for (const cluster of ['nonprod', 'production'] as const) await allStart(cluster, Object.entries(six).flatMap(([app, now]) => namesOf(now).slice(1).flatMap(name => places[cluster].map(environment => [from(name), cell(app, environment)] as [Run, string]))))
     // Only these six. An app that comes later has no image from before.
-    await noneStarts('nonprod', ANOTHER, ['loyalty', 'practice-owen', 'practice-app', 'pave', 'clusters'].flatMap(app => [app, `app-api-${app}`].map(name => [from(name), cell(app, 'staging')] as [Run, string])))
+    await noneStarts('nonprod', ANOTHER, ['loyalty', 'practice-owen', 'practice-app', 'pave', 'clusters'].flatMap(app => [app, older(app)].map(name => [from(name), cell(app, 'staging')] as [Run, string])))
   })
 
   test('Somebody takes the old name', async () => {
     const strangers = ['1700000001', '', numbers.refunds!]      // a new repository gets a new number. The last one is right for refunds only
     for (const cluster of ['nonprod', 'production'] as const) {
       // Under each name that it ever had, and under one with another type: these six are known by their number, whatever the name says.
-      const cases = Object.entries(six).flatMap(([app, repository]) => [...namesOf(repository), ...componentTypes.flatMap(type => [appRepository(type, app), `app-${type}-${app}`])].flatMap(name => strangers.filter(number => number !== numbers[app]).map(number => [from(name, { number }), cell(app, places[cluster][0]!)] as [Run, string])))
+      const cases = Object.entries(six).flatMap(([app, repository]) => [...namesOf(repository), ...componentTypes.flatMap(type => [appRepository(type, app), older(app, type)])].flatMap(name => strangers.filter(number => number !== numbers[app]).map(number => [from(name, { number }), cell(app, places[cluster][0]!)] as [Run, string])))
       await noneStarts(cluster, ANOTHER, cases)
     }
     // And whoever has the right number, but no name from before, is nobody.
-    await noneStarts('nonprod', ANOTHER, ['loyalty', 'practice-owen'].flatMap(app => [app, `app-api-${app}`].flatMap(name => [numbers.payments!, ''].map(number => [from(name, { number }), cell(app, 'staging')] as [Run, string]))))
+    await noneStarts('nonprod', ANOTHER, ['loyalty', 'practice-owen'].flatMap(app => [app, older(app)].flatMap(name => [numbers.payments!, ''].map(number => [from(name, { number }), cell(app, 'staging')] as [Run, string]))))
   })
 
   test('Pushed by hand, or a neighbour\'s', async () => {
@@ -116,7 +118,7 @@ describe('whose image is it', { skip }, () => {
   })
 
   test('A name that only looks like one', async () => {
-    const strange = [...NAMES.flatMap(([name, app]) => app ? [] : [name]), ...[...words.tools, ...words.plain, ...words.ourThings, ...words.programs, ...words.takenWords].flatMap(ours => [appRepository('api', ours), `app-api-${ours}`])]
+    const strange = [...NAMES.flatMap(([name, app]) => app ? [] : [name]), ...[...words.tools, ...words.plain, ...words.ourThings, ...words.programs, ...words.takenWords].flatMap(ours => [appRepository('api', ours), older(ours)])]
     // Each one in the place of payments, in the one that its whole name would have, and in the one of whatever follows the second hyphen. Also with the number of payments, so nothing but the name stops it.
     const cases = strange.flatMap(name => ['payments', name, name.split('-').slice(2).join('-')].filter(app => /^[\w.-]+$/.test(app)).flatMap(app => [{}, { number: numbers.payments! }].map(more => [from(name, more), cell(app, 'staging')] as [Run, string])))
     await noneStarts('nonprod', ANOTHER, cases)
@@ -149,15 +151,15 @@ describe('whose image is it', { skip }, () => {
 
   test('Each version of the shared build signs with the name that it had then', async () => {
     const by = (version: string, home: string): [Run, string] => [from('product-api-payments', { signer: sharedBuild(version, home) }), cell('payments', 'staging')]
-    await allStart('nonprod', [by('v1.0.0', 'workflows'), by('v1.0.1', 'workflows'), by('v1.1.0', 'workflows'), by('v1.3.0', 'platform-workflows')])
-    await noneStarts('nonprod', NO_RECORD, [by('v1.1.0', 'platform-workflows'), by('v1.3.0', 'workflows'), by('v1.2.0', 'platform-workflows'), by('v1.3.0', 'platform-images')])
+    await allStart('nonprod', [by('v1.0.0', firstBuild), by('v1.0.1', firstBuild), by('v1.1.0', firstBuild), by('v1.3.0', 'platform-workflows')])
+    await noneStarts('nonprod', NO_RECORD, [by('v1.1.0', 'platform-workflows'), by('v1.3.0', firstBuild), by('v1.2.0', 'platform-workflows'), by('v1.3.0', 'platform-images')])
   })
 
   test('Our copy of what somebody else built', async () => {
     const copy = { rule: 'sec-01-copies', repo: 'pavedroads/images/nats', said: { type: 'https://pavedroads.dev/evidence/copy/v1', predicate: { name: 'nats', use: 'as-is' } } }
     const by = (home: string, ref = 'refs/heads/main', file = 'copy'): [Run, string] => [from(home, { ref, signer: `https://github.com/pavedroads/${home}/.github/workflows/${file}.yml@${ref}` }), cell('payments', 'staging')]
     assert.deepEqual(await judge('nonprod', [by('platform-images')], copy), [''])
-    for (const why of await judge('nonprod', [by('images'), by('platform-images', 'refs/heads/other'), by('platform-images', undefined, 'ci'), by('platform-clusters')], copy)) assert.match(why, /this is not our copy/)
+    for (const why of await judge('nonprod', [by('platform-images'.replace('platform-', '')), by('platform-images', 'refs/heads/other'), by('platform-images', undefined, 'ci'), by('platform-clusters')], copy)) assert.match(why, /this is not our copy/)
     for (const why of await judge('nonprod', [by('platform-images')], { ...copy, said: { ...copy.said, predicate: { name: 'nats', use: 'base' } } })) assert.match(why, /does not run by itself/)
   })
 

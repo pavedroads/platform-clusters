@@ -37,11 +37,11 @@ The demo runs in two virtual machines on one computer. On 25 December both stood
 
 **By hand** works a small program in production that remembers the last two healthy versions, and knows the emergency keys from the signed package. A mark keeps the link away from the cell until both agree.
 
-**Zot is our own store of images,** beside the clusters. A small program brings each image of ours with its proofs, `pave-approval` its permits. Copies of data go to a file store beside it.
+**Zot is our own store of images,** beside the clusters. A small program brings each image of ours with its proofs. The approval service, which takes each yes, brings the permits. Copies of data go to a file store beside it.
 
 **The key for permits sits in OpenBao on the approval machine.** At work the company's cloud key service does this. Looked at: a private GitHub repository. But the permit is the lock for the day somebody gets into GitHub.
 
-**An alarm is a GitHub issue.** GitHub's app shows it on a phone. The check on the approval machine asks Prometheus which alarms ring, and opens each as the App `pave-approval`. An invented person gets no `@`: on GitHub a stranger may have that name. One alarm for each cluster always rings, so that a silence shows. A phone service would wake people.
+**An alarm is a GitHub issue.** GitHub's app shows it on a phone. The check on the approval machine asks Prometheus which alarms ring, and opens each as our GitHub App `approval`. An invented person gets no `@`: on GitHub a stranger may have that name. One alarm for each cluster always rings, so that a silence shows. A phone service would wake people.
 
 ## Risks / Trade-offs
 

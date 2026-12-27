@@ -4,7 +4,7 @@
       "kty": "OKP",
       "crv": "Ed25519",
       "x": "YS0m699n9BpXxHUMtTgDvX9Hl6B5XGOgY-cbACWQS9M",
-      "kid": "pave-approval-calls",
+      "kid": "approval-calls",
       "alg": "EdDSA",
       "use": "sig"
     }

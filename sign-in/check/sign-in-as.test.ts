@@ -29,7 +29,7 @@ async function signIn(t: any, host: string) {
     if (path === '/protocol/openid-connect/token') {
       const c = codes.get(form.get('code')!); codes.delete(form.get('code')!)
       if (!c || createHash('sha256').update(form.get('code_verifier')!).digest('base64url') !== c.code_challenge || c.redirect_uri !== form.get('redirect_uri')) return a.writeHead(400).end('{}')
-      return a.end(JSON.stringify({ access_token: paper({ iss: issuer, aud: 'pave-approval', typ: 'Bearer', exp: now() + 600, preferred_username: 'leila-haddad' }) }))
+      return a.end(JSON.stringify({ access_token: paper({ iss: issuer, aud: 'approval', typ: 'Bearer', exp: now() + 600, preferred_username: 'leila-haddad' }) }))
     }
     a.writeHead(404).end()
   })

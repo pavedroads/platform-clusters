@@ -364,7 +364,7 @@ test('the whole program: reads company-org, brings the sign-in in step, and carr
   assert.equal(f.users.size, 8, said)
   for (let i = 0; i < 200 && !said.includes('it works again'); i++) await new Promise(done => setTimeout(done, 50))      // the first look is over. From here on only an order asks Keycloak
   const b = (d: any) => Buffer.from(JSON.stringify(d)).toString('base64url'), now = Math.floor(Date.now() / 1000)
-  const order = (more: any = {}, typ = 'order+jwt') => { const p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'pave-approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', name: 'owen-price', by: 'amara-mensah', ...more })}`; return `${p}.${sign(null, Buffer.from(p), privateKey).toString('base64url')}` }
+  const order = (more: any = {}, typ = 'order+jwt') => { const p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', name: 'owen-price', by: 'amara-mensah', ...more })}`; return `${p}.${sign(null, Buffer.from(p), privateKey).toString('base64url')}` }
   const send = async (paper: string) => (await fetch(`http://127.0.0.1:${port}/v1/orders`, { method: 'POST', body: paper })).status
   for (let i = 0; i < 100 && (await fetch(`http://127.0.0.1:${port}/ready`)).status !== 200; i++) await new Promise(done => setTimeout(done, 50))
   const paper = order()

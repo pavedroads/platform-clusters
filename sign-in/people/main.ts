@@ -108,7 +108,7 @@ if (word === 'files') {
   process.exit(0)
 }
 
-// Pave only carries the order. It counts when pave-approval signed it.
+// Pave only carries the order. It counts when the approval service signed it.
 // Its public key is read for each order, so a new one counts without a restart.
 const signersFile = env('SIGNERS_FILE', '/etc/people/approval.jwks.json')
 /** Each paper by its number, until its time is over. Pave brings one again when it heard no answer, also while we still work on it. It counts once, and both hear how it went. */
@@ -126,7 +126,7 @@ createServer(async (request, response) => {
   try {
     const signers = createLocalJWKSet(JSON.parse(readFileSync(signersFile, 'utf8')))
     // How long a paper counts is written in it by whoever signs it (`security-guardrails/approval/calls.ts`), and nowhere here.
-    said = (await jwtVerify(paper, signers, { issuer: 'pave-approval', audience: 'people', typ: 'order+jwt', algorithms: ['EdDSA'], requiredClaims: ['jti', 'exp'] })).payload
+    said = (await jwtVerify(paper, signers, { issuer: 'approval', audience: 'people', typ: 'order+jwt', algorithms: ['EdDSA'], requiredClaims: ['jti', 'exp'] })).payload
   } catch (error) { say('error', String(error)); return end(403, { error: 'refused' }) }
   if (said.order !== 'out' && said.order !== 'in') return end(400, { error: 'an order is out or in' })
   for (const [old, { until }] of taken) if (until < Date.now()) taken.delete(old)

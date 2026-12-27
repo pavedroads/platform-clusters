@@ -26,7 +26,7 @@ is "our ports listen on 127.0.0.1 and ::1 only" \
   "127.0.0.1:2222 127.0.0.1:7080 [::1]:2222 [::1]:7080 "
 for a in 127.0.0.1 '[::1]'; do
   code=$(asks approve "$a")
-  if [[ $code =~ ^(000|closed)$ ]]; then no "the entrance on $a does not lead to the approvals ($code)"; else ok "the entrance on $a leads to the approvals ($code)"; fi
+  if [[ $code =~ ^(000|closed)$ ]]; then no "the entrance on $a does not lead to the approval page ($code)"; else ok "the entrance on $a leads to the approval page ($code)"; fi
 done
 address=$(docker inspect -f '{{(index .NetworkSettings.Networks "pavedroads_approval-out").IPAddress}}' pavedroads-approval-walls-1)
 for p in 22 80 443 2222 7080 7081 7443 8200; do

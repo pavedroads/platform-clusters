@@ -15,17 +15,17 @@ product-web-merchant-app:
   team: merchants
   retired: 2027-03-01
 product-api-loyalty: merchants
-payments: checkout
+without-a-front: checkout
 old-app: {team: checkout, retired: 2027-03-01}
 team-checkout: checkout
 `;
 const nobody = (line: string): void => assert.fail(line);
 const short = (lines: Line[]): string[] => lines.map(({ from, to }) => `${from.slice(11)} to ${to.slice(11)}`);
-/** Every name that this repository has had leads to its app. */
+/** Every name that this repository has had leads to its app. The old ones go when nothing in production was signed under them any more. */
 const each = (type: string, app: string): string[] => [`product-${type}-${app}`, `app-${type}-${app}`, app].map(name => `${name} to ${app}`);
 
 test("an app needs no line here: company-org names it, and every name that its repository has had leads to the app", () =>
-  assert.deepEqual(short(apps(list, nobody)), [...each("api", "refunds"), ...each("web", "merchant-app"), ...each("api", "loyalty"), "payments to payments", "old-app to old-app"]));
+  assert.deepEqual(short(apps(list, nobody)), [...each("api", "refunds"), ...each("web", "merchant-app"), ...each("api", "loyalty"), "without-a-front to without-a-front", "old-app to old-app"]));
 
 test("One list of names, and three answers: our store brings each one to the app that a person wrote down, and nothing for a name that is none", () => {
   for (const [name, app] of NAMES.filter(([name]) => !/\s/.test(name))) assert.deepEqual(short(apps(`${name}: merchants\n`, () => {})), app ? namesOf(name).map(one => `${one} to ${app}`) : [], name);
@@ -35,15 +35,15 @@ test("a line in another form of YAML is read too, and one that is not is said", 
   const forms = ['product-api-refunds: {team: checkout, retired: 2027-03-01}', '"product-api-refunds": {team: checkout, retired: 2027-03-01}', "'product-api-refunds' : {'team': checkout, 'retired' : 2027-03-01}", "product-api-refunds: {\n  team: checkout,\n  retired: 2027-03-01\n}", "product-api-refunds:\n  team: checkout\n\n  # the last day\n  retired : 2027-03-01", "product-api-refunds:\r\n  team: checkout\r\n  retired: 2027-03-01\r", "---\nproduct-api-refunds: {retired: 2027-03-01, team: checkout}"];
   for (const form of forms) assert.deepEqual(short(apps(`platform-clusters: platform\n${form}\nproduct-api-loyalty: merchants\n`, nobody)), [...each("api", "refunds"), ...each("api", "loyalty")], form);
   const said: string[] = [];
-  assert.deepEqual(short(apps("payments: checkout\n{product-api-refunds: checkout}\nNot A Name: x\n", line => said.push(line))), ["payments to payments"]);
+  assert.deepEqual(short(apps("product-api-payments: checkout\n{product-api-refunds: checkout}\nNot A Name: x\n", line => said.push(line))), each("api", "payments"));
   assert.deepEqual(said, ["company-org has a line that this program can't read, so nothing comes for it: {product-api-refunds: checkout}", "company-org has a line that this program can't read, so nothing comes for it: Not A Name: x"]);
 });
 
 test("a line that says it was another app brings nothing of that app", () =>
-  assert.deepEqual(short(apps("product-api-evil: {team: merchants, was: app-api-payments}\nproduct-api-tool: {team: merchants, was: pave}\n", nobody)), [...each("api", "evil"), ...each("api", "tool")]));
+  assert.deepEqual(short(apps("product-api-evil: {team: merchants, was: product-api-payments}\nproduct-api-tool: {team: merchants, was: platform-cli}\n", nobody)), [...each("api", "evil"), ...each("api", "tool")]));
 
 test("Two repositories for one app: nothing comes for it until company-org names one, and all others go on", () => {
-  for (const [first, second, app] of [["product-api-loyalty", "product-web-loyalty", "loyalty"], ["product-api-payments", "app-api-payments", "payments"]]) {
+  for (const [first, second, app] of [["product-api-loyalty", "product-web-loyalty", "loyalty"], [...namesOf("product-api-payments").slice(0, 2), "payments"]]) {
     const said: string[] = [];
     assert.deepEqual(short(apps(`${first}: merchants\nproduct-api-refunds: checkout\n${second}: checkout\n`, line => said.push(line))), each("api", "refunds"));
     assert.deepEqual(said, [`company-org names two repositories for ${app}, ${first} and ${second}, so nothing comes for it until one is left`]);

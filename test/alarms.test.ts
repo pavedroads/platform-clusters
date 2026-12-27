@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { alarmWords } from '@pavedroads/specs/words'
+import { alarmWords } from '@pavedroads/company-specs/words'
 import { stringify } from 'yaml'
 import { files, objects, text } from './files.ts'
 

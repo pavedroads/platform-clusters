@@ -54,7 +54,7 @@ The last step, `rules`, switches the last check on: from then on only signed pro
 
 | To take it away | What stays | What is lost |
 |---|---|---|
-| `./down` | the keys (`/srv/secrets`), the copies and files of apps (`/srv/files`), our images with their permits (`/srv/signed-store`). `./up` makes the clusters again with them | what stands only on the disks of the clusters: the values in OpenBao, so also the key of the App `pave`, the lines and figures, and of every database the last minutes. `./up` brings Pave's and that of the sign-in back from their copies. Those of the apps need one line each: `copies/back` |
+| `./down` | the keys (`/srv/secrets`), the copies and files of apps (`/srv/files`), our images with their permits (`/srv/signed-store`). `./up` makes the clusters again with them | what stands only on the disks of the clusters: the values in OpenBao, so also the key of Pave's App at GitHub (`platform`), the lines and figures, and of every database the last minutes. `./up` brings Pave's and that of the sign-in back from their copies. Those of the apps need one line each: `copies/back` |
 | `./down --with-data` | the images that others built (`/srv/store`), because it takes long to fetch them again | everything else. Nobody can bring it back |
 
 No computer for that? `npm ci && npm test` looks at every file here in about two minutes. It needs Linux with Git, Node 26, `jq` and an SSH client. The checks of the alarms and of the last check need Docker too.
