@@ -28,3 +28,9 @@ test('OpenRiti shows the lines of an app to who works on it and to whoever is on
   assert.deepEqual([reads('an-engineer'), reads('an-approver')], [['payments', 'refunds'], ['payments', 'refunds']])
   assert.deepEqual([reads('for-product'), reads('somebody-else'), reads('whoever-is-called')], [[], [], ['every app']])
 })
+
+// Our App has no right, so we ask GitHub for /user and nothing else. Keycloak's own kind "github" also asks for the e-mail addresses, and lets nobody in when GitHub refuses them.
+test('the way in through GitHub asks only who somebody is', () => {
+  const { providerId, config } = realm.identityProviders.find((one: any) => one.alias === 'github')
+  assert.deepEqual([providerId, config.userInfoUrl, config.userIDClaim, config.defaultScope], ['oauth2', '${GITHUB_API}/user', 'id', ''])
+})

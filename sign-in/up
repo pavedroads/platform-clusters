@@ -3,12 +3,13 @@
 #   sign-in/up             database, Keycloak, the program "people", and the Secret of the portal      before "engine"
 #   sign-in/up rights      who may do what in OpenRiti                                                after "engine"
 #   sign-in/up observer    the Observer proves who it is without a secret                             after "signals"
-#   sign-in/up settings    brings a changed pavedroads-realm.json into the Keycloak that runs
+#   sign-in/up settings    brings a changed pavedroads-realm.json into the Keycloak that runs. Another App for the sign-in needs it too, and gets it from "sign-in/up" by itself
 # SIGN_IN_FILES_ONLY=yes in settings.env takes the second way: no database, everybody comes from files at each start.
 cd "$(dirname "$0")/.." || exit; . ./lib.sh
 S=$CLUSTERS_SECRETS/sign-in
 
 portal_words() { k platform -n openriti-control-plane get secret openriti-portal -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null || true; }
+realm_words() { k platform -n sign-in get secret sign-in-realm -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null || true; }
 
 prepare() {
   local w before id=sign-in/github-client-id word=sign-in/github-client-secret
@@ -16,9 +17,11 @@ prepare() {
   for w in backend client catalog jenkins; do key "portal/$w"; done
   key sign-in/seed
   for w in github-client-id github-client-secret; do      # until somebody brings the two values of the App, only invented people come in
-    if [ ! -s "$S/$w" ]; then echo "$S/$w is missing: real people cannot sign in yet"; ( umask 077; printf none > "$S/$w.none" ); fi
+    if [ ! -s "$S/$w" ]; then echo "$S/$w is missing: real people cannot sign in yet"; ( umask 077; printf none > "$S/$w.none" ); continue; fi
+    ! grep -qzP '\s' "$S/$w" || { echo "$S/$w has a blank or a line end in it, and Keycloak would send that to GitHub too. Write it again without"; return 1; }
   done
   [ -s "$CLUSTERS_SECRETS/$id" ] || id=$id.none; [ -s "$CLUSTERS_SECRETS/$word" ] || word=$word.none
+  realm_before=$(realm_words)
   secret platform sign-in sign-in-realm "github-client-id=$id" portal-client-secret=portal/client portal-catalog-secret=portal/catalog
   secret platform sign-in sign-in-vault "pavedroads_github=$word"
   secret platform sign-in people-seed seed=sign-in/seed
@@ -55,6 +58,8 @@ start() {
   if people_image; then
     k platform -n sign-in rollout status deploy/people --timeout=180s || echo "people does not run yet. See its words: kubectl --context k3d-platform -n sign-in logs deploy/people"
   fi
+  # Keycloak keeps these words in its database, and reads them from there. So another App for the sign-in comes in only this way, and its secret would come in without its number.
+  if [ -n "$realm_before" ] && [ "$realm_before" != "$(realm_words)" ]; then settings; fi
 }
 
 rights() { k platform apply -f sign-in/openriti-rights.yaml; }
@@ -65,6 +70,7 @@ observer() {
 }
 
 settings() {
+  prepare
   k platform apply -k sign-in
   k platform -n sign-in delete job sign-in-settings --ignore-not-found
   k platform apply -f sign-in/40-settings-job.yaml
