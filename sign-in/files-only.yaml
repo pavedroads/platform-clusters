@@ -9,7 +9,7 @@ spec:
     spec:
       initContainers:
         - name: people
-          image: store.pavedroads.internal/pavedroads/people@sha256:9b7baf7d4681ba19e4956b4887e3659fa053efbbe6ff951cc09f8940abe1fbd4      # the same as in 30-people.yaml
+          image: store.pavedroads.internal/pavedroads/people@sha256:52cd5a062bdcee669f52c7aa7d55cd2b3e4f8afdc9898f7f91c309281b8260a6      # the same as in 30-people.yaml
           args: [files, /realm, /import]
           env:
             - {name: COMPANY_ORG, value: pavedroads/company-org}
