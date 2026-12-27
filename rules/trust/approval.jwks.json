@@ -3,7 +3,7 @@
     {
       "kty": "OKP",
       "crv": "Ed25519",
-      "x": "YS0m699n9BpXxHUMtTgDvX9Hl6B5XGOgY-cbACWQS9M",
+      "x": "Tbbg8vCEq7kyYhI1Rx92A8PxqYQAjEJCVGzxmB9F-Rs",
       "kid": "approval-calls",
       "alg": "EdDSA",
       "use": "sig"
