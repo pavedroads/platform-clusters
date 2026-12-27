@@ -1,10 +1,9 @@
 # The second way: Keycloak without a database, and nobody asks its admin interface. The program "people" writes everybody into files before each start.
 # A changed team file counts after a restart, and then everybody signs in again:
 #   kubectl --context k3d-platform -n sign-in rollout restart deploy/keycloak
-# Whoever Security put out stays out: the list people-out says who that is, and without it nobody comes in. Nobody takes the orders of the approval page here.
-# To put somebody out, write their name into that list and start Keycloak anew:
-#   kubectl --context k3d-platform -n sign-in edit configmap people-out        owen-price: put out by hand
-# The number of a real account works too, and it stays when they take another name:  number 4711: put out by hand
+# Whoever is on the list people-out stays out. Can nobody read it, or does a line in it fit nobody? Then nobody comes in at all, and the first lines of Keycloak's pod say what to mend.
+# Nobody takes a new list of the approval page here. To put somebody out, write the number of their account on GitHub into the list by hand, and start Keycloak anew. An invented person has no number, and goes by the name:
+#   kubectl --context k3d-platform -n sign-in patch configmap people-out --type merge -p '{"data":{"4711":"put out by hand"}}'
 spec:
   template:
     spec:
@@ -13,7 +12,7 @@ spec:
           image: store.pavedroads.internal/pavedroads/people@sha256:9b7baf7d4681ba19e4956b4887e3659fa053efbbe6ff951cc09f8940abe1fbd4      # the same as in 30-people.yaml
           args: [files, /realm, /import]
           env:
-            - {name: ORG, value: pavedroads/company-org}
+            - {name: COMPANY_ORG, value: pavedroads/company-org}
             - {name: SEED_FILE, value: /etc/people-seed/seed}
           resources:
             requests: {cpu: 20m, memory: 80Mi}

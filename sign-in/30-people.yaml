@@ -10,7 +10,8 @@ metadata: {name: people-agreed, namespace: sign-in}
 data:
   agreed: ""
 ---
-# Who was put out, and whose time as a guest is over. The program writes it after each order, so none stands here. Only the second way of the sign-in reads it (files-only.yaml).
+# Who is out, for both ways of the sign-in. While nobody can read it, nobody new comes in. "approval.yaml" is the last list of the approval service, and the program writes it.
+# Every other line was written by hand, and stays until somebody takes it away by hand. That is why no line stands here.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: people-out, namespace: sign-in}
@@ -19,7 +20,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: people, namespace: sign-in}
 rules:
-  - {apiGroups: [""], resources: [configmaps], resourceNames: [people-out], verbs: [patch]}
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [people-out], verbs: [get, patch]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -43,7 +44,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: people}
     spec:
-      terminationGracePeriodSeconds: 5      # it holds nothing that could get lost, and an order waits until the next one is there
+      terminationGracePeriodSeconds: 5      # it holds nothing that could get lost, and a list waits until the next one is there
       serviceAccountName: people
       automountServiceAccountToken: false
       securityContext:
@@ -56,7 +57,7 @@ spec:
         - name: people
           image: store.pavedroads.internal/pavedroads/people@sha256:9b7baf7d4681ba19e4956b4887e3659fa053efbbe6ff951cc09f8940abe1fbd4
           env:
-            - {name: ORG, value: pavedroads/company-org}
+            - {name: COMPANY_ORG, value: pavedroads/company-org}
             - {name: REALM, value: "http://keycloak.sign-in.svc.cluster.local:8080/realms/pavedroads"}
             - {name: PASS_FILE, value: /var/run/secrets/sign-in/token}
             - {name: SEED_FILE, value: /etc/people-seed/seed}

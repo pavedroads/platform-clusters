@@ -6,8 +6,10 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { Keycloak, outByNumber } from './keycloak.ts'
-import { headOf, onCall, onlyANumber, tooMany, untar, whatOrgSays } from './org.ts'
+import { Keycloak } from './keycloak.ts'
+import { APPROVAL, idle, OutList, readList } from './list.ts'
+import { headOf, onCall, onlyANumber, type Said, tooMany, untar, whatOrgSays } from './org.ts'
+import { People } from './people.ts'
 import { codeAt, standIn } from './stand-in.ts'
 import { bringInStep } from './step.ts'
 
@@ -139,22 +141,32 @@ async function freePort(): Promise<number> {
   return port
 }
 
-// A small stand-in for Keycloak: just what keycloak.ts asks for.
+// A small stand-in for Keycloak: just what keycloak.ts asks for. And one for the list `people-out` in Kubernetes.
 async function fake(t: any) {
-  const users = new Map<string, any>(), groups = new Map<string, string>(), log: string[] = [], list = { out: undefined as string | undefined }, away = { now: false, after: 0 }
+  const users = new Map<string, any>(), groups = new Map<string, string>(), log: string[] = [], away = { now: false, for: '' }
+  const list = { lines: { [APPROVAL]: 'out: {}' } as Record<string, string | null>, version: 1, away: false, read: () => {} }
   let n = 0
   const server = createServer(async (q, a) => {
     let body = ''
     for await (const part of q) body += part
     const url = new URL(q.url!, 'http://x'), end = (code: number, said?: unknown) => a.writeHead(code).end(said === undefined ? '' : JSON.stringify(said))
-    if (away.after) await new Promise(done => setTimeout(done, away.after))
-    if (away.now) return end(503)
+    if (url.pathname === '/the-list') {
+      assert.deepEqual([q.headers.authorization, q.headers['content-type']], ['Bearer the pod pass', 'application/merge-patch+json'])
+      if (list.away) return end(500)
+      if (q.method === 'GET') list.read(); else {
+        const { data, metadata } = JSON.parse(body)
+        if (metadata && metadata.resourceVersion !== String(list.version)) return end(409)
+        for (const [who, word] of Object.entries<string | null>(data)) if (word === null) delete list.lines[who]; else list.lines[who] = word
+        list.version++
+      }
+      return end(200, { metadata: { resourceVersion: String(list.version) }, data: list.lines })
+    }
+    if (away.now || (away.for && url.pathname.endsWith(away.for))) return end(503)
     if (url.pathname.endsWith('/token')) {
       assert.equal(new URLSearchParams(body).get('client_assertion'), 'the pod pass')
       return end(200, { access_token: 'x', expires_in: 600 })
     }
     const path = url.pathname.replace('/admin/realms/pavedroads', ''), said = body ? JSON.parse(body) : undefined
-    if (path === '/the-list') { assert.deepEqual([q.method, q.headers.authorization, q.headers['content-type']], ['PATCH', 'Bearer the pod pass', 'application/merge-patch+json']); list.out = said.data.out; return end(200, {}) }
     if (q.method !== 'GET') log.push(`${q.method} ${path.replace(/u\d+/, id => users.get(id)?.username ?? id)}`)
     if (path === '/groups') {
       if (q.method === 'POST') { groups.set(said.name, `g${++n}`); return end(201) }
@@ -164,7 +176,7 @@ async function fake(t: any) {
       if (q.method === 'GET') return end(200, [...users.values()].slice(Number(url.searchParams.get('first')), Number(url.searchParams.get('first')) + 100))
       const id = `u${++n}`
       for (const g of said.groups) assert.ok(groups.has(g.slice(1)), g)
-      users.set(id, { ...said, id, groups: said.groups.map((g: string) => g.slice(1)), credentials: said.credentials.map((c: any, i: number) => ({ ...c, id: `c${i}` })) })
+      users.set(id, { ...said, id, sessions: ['a tab'], groups: said.groups.map((g: string) => g.slice(1)), credentials: said.credentials.map((c: any, i: number) => ({ ...c, id: `c${i}` })) })
       return end(201)
     }
     if (path === '/events') return end(200, [{ error: 'access_denied', details: { identity_provider: 'github', identity_provider_identity: '815' } }, { error: 'user_disabled', details: { identity_provider: 'github', identity_provider_identity: '816' } }])
@@ -182,126 +194,315 @@ async function fake(t: any) {
     if (what === 'federated-identity') { u.federatedIdentities = q.method === 'POST' ? [said] : []; return end(204) }
     if (what === 'credentials' && q.method === 'GET') return end(200, u.credentials)
     if (what === 'credentials') { u.credentials = u.credentials.filter((c: any) => c.id !== which); return end(204) }
-    if (what === 'logout') return end(204)
+    if (what === 'sessions') return end(200, u.sessions ?? [])
+    if (what === 'logout') { u.sessions = []; return end(204) }
     end(500)
-  }).listen(0)
+  }).listen(0, '127.0.0.1')
   await new Promise(done => server.once('listening', done))
-  const file = join(fresh('pass-'), 'pass')
+  const file = join(fresh('pass-'), 'pass'), at = `http://127.0.0.1:${(server.address() as any).port}`, realm = `${at}/realms/pavedroads`
   writeFileSync(file, 'the pod pass\n')
-  const keycloak = new Keycloak(`http://127.0.0.1:${(server.address() as any).port}/realms/pavedroads`, file, 'seed')
+  const keycloak = new Keycloak(realm, file, 'seed')
   const user = (name: string) => [...users.values()].find(u => u.username === name)
-  t.after(() => server.close())
-  return { keycloak, users, user, log, list, away, realm: `http://127.0.0.1:${(server.address() as any).port}/realms/pavedroads`, file }
+  t.after(() => { server.close(); server.closeAllConnections() })
+  return { keycloak, users, user, log, list, away, realm, file, address: `${at}/the-list` }
 }
+
+const calls = generateKeyPairSync('ed25519'), KEYS = { keys: [{ ...calls.publicKey.export({ format: 'jwk' }), kid: 'calls', alg: 'EdDSA' }] }
+const b = (data: any) => Buffer.from(JSON.stringify(data)).toString('base64url')
+/** A paper of the approval service: the whole list of those who are out. */
+const paper = (more: object = {}, typ = 'people-out+jwt') => { const now = Math.floor(Date.now() / 1000), p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', serial: 1, out: {}, ...more })}`; return `${p}.${sign(null, Buffer.from(p), calls.privateKey).toString('base64url')}` }
+
+/** The whole program but for its door, on these stand-ins. `f.org` is what company-org says now. */
+async function program(t: any, first: Said) {
+  const f = await fake(t), said: string[] = [], now = { org: first as Said | Error, agreed: '' }
+  let n = 0, had: unknown
+  const read = async () => { if (now.org instanceof Error) throw now.org; return now.org }
+  const begin = (keycloak = f.keycloak) => new People({ keycloak, list: new OutList(f.address, f.file), org: { head: async () => { await read(); if (had !== now.org) n++; had = now.org; return String(n) }, said: read }, agreed: () => now.agreed, signers: () => KEYS, say: (_, text) => { said.push(text) } })
+  const who = (...names: string[]) => names.map(name => `${name} ${f.user(name)?.enabled ? 'in' : 'out'}`).join(', ')
+  let serial = 0
+  const it = {
+    ...f, now, said, begin, people: begin(), who,
+    /** The approval service sends a new list. */
+    list: f.list, tell: (out: string[] | Record<string, string>, ...asks: string[]) => it.people.take(paper({ serial: ++serial, out: Array.isArray(out) ? Object.fromEntries(out.map(one => [one, 'T by amara-mensah'])) : out, ...(asks.length ? { asks } : {}) })),
+  }
+  await it.people.look()
+  return it
+}
+const nobody = async () => undefined
 
 test('a line opens the door, and without it the door is shut', async t => {
   const f = await fake(t)
   const first = whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)
-  assert.equal((await bringInStep(first, f.keycloak, '')).length, 8)
+  assert.equal((await bringInStep(first, f.keycloak, '', nobody)).done.length, 8)
   assert.deepEqual(f.user('a-real-account').federatedIdentities[0].userId, '4711')
   assert.equal(f.user('leila-haddad').credentials.length, 2)
   f.log.length = 0
-  assert.deepEqual(await bringInStep(first, f.keycloak, ''), [])
+  assert.deepEqual((await bringInStep(first, f.keycloak, '', nobody)).done, [])
   assert.deepEqual([...f.log], [], 'the second time nothing changes')
 
   f.user('a-real-account').credentials.push({ id: 'k1', type: 'webauthn' })
   const played = team('checkout', { ...JSON.parse(checkout[1]).members, 'leila-haddad': 'engineer' })
-  assert.deepEqual(await bringInStep(whatOrgSays(org({ 'a-real-account': 4711 }, played, security), read), f.keycloak, ''), ['a-real-account is put right'])
+  assert.deepEqual((await bringInStep(whatOrgSays(org({ 'a-real-account': 4711 }, played, security), read), f.keycloak, '', nobody)).done, ['a-real-account is put right'])
   assert.deepEqual(f.user('a-real-account').groups, ['everyone', 'me-a-real-account'], 'the number is still there, the team is not')
-  assert.deepEqual(await bringInStep(whatOrgSays(org({ 'b-real-account': 4712 }, played, security), read), f.keycloak, ''), ['a-real-account is out: no line any more', 'b-real-account is new'])
+  assert.deepEqual((await bringInStep(whatOrgSays(org({ 'b-real-account': 4712 }, played, security), read), f.keycloak, '', nobody)).done, ['a-real-account is out: no line any more', 'b-real-account is new'])
   const gone = f.user('a-real-account')
   assert.deepEqual([gone.enabled, gone.federatedIdentities, gone.groups, gone.credentials], [false, [], [], []])
   assert.ok(f.log.includes('POST /users/a-real-account/logout'))
 
-  assert.deepEqual(await bringInStep(first, f.keycloak, ''), ['a-real-account is put right', 'b-real-account is out: no line any more'])
+  assert.deepEqual((await bringInStep(first, f.keycloak, '', nobody)).done, ['b-real-account is out: no line any more', 'a-real-account is put right'])
   assert.deepEqual([gone.enabled, gone.federatedIdentities[0].userId, gone.groups.length], [true, '4711', 4])
 })
 
-test('put out by Security stays out, whatever the line says', async t => {
-  const f = await fake(t)
-  const said = whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)
-  await bringInStep(said, f.keycloak, '')
-  await f.keycloak.out((await f.keycloak.everybody()).get('owen-price')!, 'now by amara-mensah')
-  await bringInStep(said, f.keycloak, '')
-  await bringInStep(said, f.keycloak, '')
-  assert.equal(f.user('owen-price').enabled, false)
-  await f.keycloak.letBackIn((await f.keycloak.everybody()).get('owen-price')!)
-  await bringInStep(said, f.keycloak, '')
-  assert.equal(f.user('owen-price').enabled, true)
+test('whoever is on the list of the approval service stays out, whatever their line says, until a list comes without them', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
+  f.user('a-real-account').credentials.push({ id: 'k1', type: 'webauthn' })
+  assert.deepEqual(await f.tell(['owen-price', '4711']), [200, { serial: 1, is: { 4711: 'shut', 'owen-price': 'shut' } }])
+  assert.equal(f.who('owen-price', 'a-real-account', 'yuki-tanaka'), 'owen-price out, a-real-account out, yuki-tanaka in')
+  assert.deepEqual([f.user('a-real-account').credentials, f.log.filter(l => l.endsWith('/logout'))], [[], ['POST /users/a-real-account/logout', 'POST /users/owen-price/logout']], 'every session ends, and the second factor is gone')
+  await f.people.look(); f.log.length = 0; await f.people.look()
+  assert.deepEqual([f.who('owen-price', 'a-real-account'), f.log], ['owen-price out, a-real-account out', []])
+  assert.deepEqual(await f.tell(['4711'], 'owen-price'), [200, { serial: 2, is: { 4711: 'shut', 'owen-price': 'open' } }])
+  assert.equal(f.who('owen-price', 'a-real-account'), 'owen-price in, a-real-account out')
+  await f.tell([]); await f.people.look()
+  assert.equal(f.who('owen-price', 'a-real-account'), 'owen-price in, a-real-account in', 'also when nobody asks about them')
+  assert.equal(f.user('a-real-account').federatedIdentities[0].userId, '4711')
 })
 
-test('another name on GitHub lets nobody in again: the number of the account says who is out', async t => {
-  const f = await fake(t), names = ['a-real-account', 'a-new-name', 'a-newer-name'] as const
-  const look = async (name: string) => (await bringInStep(whatOrgSays(org({ [name]: 4711 }, team('checkout', { ...JSON.parse(checkout[1]).members, 'leila-haddad': { role: 'engineer', playedBy: name } }), security), read), f.keycloak, '')).filter(l => l.includes('real') || l.includes('-name'))
-  const order = async (name: string, putOut?: string) => { const who = (await f.keycloak.everybody()).get(name)!; await (putOut ? f.keycloak.out(who, putOut) : f.keycloak.letBackIn(who)) }
-  await look(names[0])
-  await order(names[0], 'now by amara-mensah')
-  assert.deepEqual(f.user(names[0]).federatedIdentities, [])
-  assert.deepEqual(await look(names[1]), ['a-new-name is new, and stays out: the same account was put out under another name'], 'also when the new name comes before the next look, and the link to GitHub is gone')
-  await look(names[1]); await look(names[2]); await look(names[2])
-  assert.deepEqual(names.map(name => [f.user(name).enabled, f.user(name).attributes.putOut]), names.map(() => [false, ['now by amara-mensah']]))
-  for (const name of names) await order(name)
-  await look(names[2])
-  assert.deepEqual(names.map(name => f.user(name).enabled), [false, false, true])
-  assert.equal(f.user(names[2]).federatedIdentities[0].userId, '4711')
-  await order(names[2], 'now by amara-mensah')
-  await look(names[0]); await look(names[0])
-  assert.deepEqual(names.map(name => f.user(name).enabled), [false, false, false], 'an older name of theirs, with an account that nobody had put out, opens nothing either')
+test('an older list never replaces a newer one, and the same one twice does nothing', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read)), list = (serial: number, ...out: string[]) => paper({ serial, out: Object.fromEntries(out.map(who => [who, 'T by amara-mensah'])) }), newer = list(20, 'owen-price')
+  assert.deepEqual(await Promise.all([f.people.take(newer), f.people.take(newer)]).then(all => all.map(([code]) => code)), [200, 200], 'Pave brings a paper again when it heard no answer')
+  const { version } = f.list
+  assert.deepEqual([(await f.people.take(newer))[0], f.list.version], [200, version], 'nothing is written twice')
+  assert.match(JSON.stringify(await f.people.take(list(19))), /^\[410,.*this list, 19, does not follow the one that counts, 20\. .*Compare its page with people-out first/)
+  assert.deepEqual([(await f.begin().take(list(19, 'yuki-tanaka')))[0], f.who('owen-price', 'yuki-tanaka')], [410, 'owen-price out, yuki-tanaka in'], 'also after the program began anew')
+  assert.equal((await f.people.take(list(20, 'yuki-tanaka')))[0], 410, 'the approval service came back from an older copy, and gives this number to another list')
+  f.list.lines[APPROVAL] = f.list.lines[APPROVAL]!.replace('20', '0'); f.list.version++
+  assert.deepEqual([(await f.people.take(list(20, 'yuki-tanaka')))[0], f.who('yuki-tanaka')], [200, 'yuki-tanaka out'], 'somebody has compared the two')
+  assert.equal((await f.people.take(list(21)))[0], 200)
 })
 
-test('what Security said counts more than a guest whose time is over', () => {
-  const was = (name: string, putOut: string) => ({ id: name, name, enabled: false, groups: [], putOut, putOutNumber: '4712' })
-  for (const all of [[was('a', 'was a guest'), was('b', 'now by amara-mensah')], [was('b', 'now by amara-mensah'), was('a', 'was a guest')]]) assert.equal(outByNumber(all).get('4712'), 'now by amara-mensah')
+test('the number says who is out. A new name is no way back in, and whoever gets the old name is not touched', async t => {
+  const says = (accounts: object, plays: string) => whatOrgSays(org(accounts, team('checkout', { ...JSON.parse(checkout[1]).members, 'leila-haddad': { role: 'engineer', playedBy: plays } }), security), read)
+  const f = await program(t, says({ 'a-real-account': 4711 }, 'a-real-account'))
+  await f.tell(['4711'])
+  f.now.org = says({ 'a-new-name': 4711 }, 'a-new-name'); await f.people.look()
+  assert.equal(f.who('a-real-account', 'a-new-name'), 'a-real-account out, a-new-name out')
+  assert.ok(f.said.includes('a-new-name is new, and not in: they are on the list of those who are out: T by amara-mensah'), f.said.join('\n'))
+  f.now.org = says({ 'a-new-name': 4711, 'a-real-account': 77 }, 'a-new-name'); await f.people.look()
+  assert.equal(f.who('a-real-account', 'a-new-name'), 'a-real-account in, a-new-name out')
+  assert.equal(f.user('a-real-account').federatedIdentities[0].userId, '77')
+  f.now.org = says({ 'a-new-name': 77, 'a-real-account': 4711 }, 'a-new-name'); await f.people.look()
+  assert.equal(f.who('a-real-account', 'a-new-name'), 'a-real-account out, a-new-name in', 'two names that change places')
+  f.now.org = says({ 'a-newer-name': 4711 }, 'a-newer-name'); await f.people.look()
+  assert.equal(f.who('a-real-account', 'a-new-name', 'a-newer-name'), 'a-real-account out, a-new-name out, a-newer-name out')
+  assert.equal((await f.tell([], '4711'))[0], 200)
+  assert.equal(f.who('a-real-account', 'a-new-name', 'a-newer-name'), 'a-real-account out, a-new-name out, a-newer-name in')
+})
+
+test('a list that comes before our files are read counts for the account that has the number then', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
+  assert.equal((await f.tell(['77', '88']))[0], 200)
+  assert.equal(f.who('a-real-account'), 'a-real-account in', '77 has this name in our files already, and it is still the account of 4711 here')
+  f.now.org = whatOrgSays(org({ 'a-real-account': 77, 'the-first-one': 4711, 'somebody-new': 88 }, checkout, security), read); await f.people.look()
+  assert.equal(f.who('a-real-account', 'the-first-one', 'somebody-new'), 'a-real-account out, the-first-one in, somebody-new out')
+})
+
+test('an invented person goes by the name, and nobody inherits it', async t => {
+  const f = await program(t, whatOrgSays(org({ 'robin-smith': 14 }, checkout, security), read))
+  await f.tell(['14', 'owen-price'])
+  f.now.org = whatOrgSays(org({}, team('checkout', { ...JSON.parse(checkout[1]).members, 'robin-smith': 'engineer' }), security, team('merchants', { 'ines-carvalho': 'approver' })), read)
+  f.now.org.accounts = 1; await f.people.look()
+  assert.equal(f.who('robin-smith', 'owen-price'), 'robin-smith in, owen-price out', 'the invented one has no number, and nobody put them out')
+  f.now.org = whatOrgSays(org({ 'a-new-name': 14, 'owen-price': 4712 }, team('checkout', { 'sofia-marques': 'approver', 'yuki-tanaka': 'approver', 'leila-haddad': 'engineer', 'ben-whitfield': 'product' }), security), read); await f.people.look()
+  assert.equal(f.who('a-new-name', 'owen-price'), 'a-new-name out, owen-price in')
+  assert.deepEqual(f.user('owen-price').credentials, [], 'and no password of a stand-in opens a real account')
 })
 
 test('an invented person who is out stays out when all stand-ins get new passwords', async t => {
-  const f = await fake(t), said = whatOrgSays(org({}, checkout, security), read)
-  await bringInStep(said, f.keycloak, '')
-  await f.keycloak.out((await f.keycloak.everybody()).get('owen-price')!, 'now by amara-mensah')
-  await bringInStep(said, new Keycloak(f.realm, f.file, 'another seed'), '')
-  assert.deepEqual([f.user('owen-price').enabled, f.user('yuki-tanaka').enabled, f.user('owen-price').credentials[0].value], [false, true, standIn('another seed', 'owen-price').password])
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read))
+  await f.tell(['owen-price'])
+  await f.begin(new Keycloak(f.realm, f.file, 'another seed')).look()
+  assert.deepEqual([f.who('owen-price', 'yuki-tanaka'), f.user('owen-price').credentials[0].value], ['owen-price out, yuki-tanaka in', standIn('another seed', 'owen-price').password])
 })
 
-test('a guest whose time is over does not become one of us', async t => {
-  const f = await fake(t), line = ['guests.yaml', JSON.stringify({ 'an-auditor': { reason: 'yearly audit', until: '2027-01-20' } })] as const
-  const step = async (day: string, ...more: (readonly [string, string])[]) => (await bringInStep(whatOrgSays(org({ 'an-auditor': 4712 }, checkout, security, ...more), read, new Date(`${day}T12:00:00Z`)), f.keycloak, '')).filter(l => l.startsWith('an-auditor'))
-  const state = () => [f.user('an-auditor').enabled, f.user('an-auditor').groups.toSorted()]
-  await step('2026-12-25', line)
-  assert.deepEqual(state(), [true, ['guests', 'me-an-auditor']])
-  assert.deepEqual(await step('2026-12-26'), ['an-auditor is out: their time as a guest is over'], 'somebody took the line away and forgot the number')
-  await step('2026-12-27'); await step('2026-12-28')
-  assert.equal(state()[0], false, 'and it stays so')
-  await step('2026-12-29', line)
-  assert.deepEqual(state(), [true, ['guests', 'me-an-auditor']], 'a new line as a guest counts')
-  assert.deepEqual(await step('2027-01-21', line), ['an-auditor is out: their time as a guest is over'])
-  await step('2027-01-22')
-  assert.equal(state()[0], false)
-  await f.keycloak.letBackIn((await f.keycloak.everybody()).get('an-auditor')!)
-  await step('2027-01-23')
-  assert.deepEqual(state(), [true, ['everyone', 'me-an-auditor']], 'Security let them in')
+test('a guest whose time is over does not become one of us, and the list has nothing to do with that', async t => {
+  const line = ['guests.yaml', JSON.stringify({ 'an-auditor': { reason: 'yearly audit', until: '2027-01-20' } })] as const
+  const at = (day: string, accounts: object, ...more: (readonly [string, string])[]) => whatOrgSays(org(accounts, checkout, security, ...more), read, new Date(`${day}T12:00:00Z`)), f = await program(t, at('2026-12-25', { 'an-auditor': 4712 }, line))
+  const step = async (day: string, accounts: object, ...more: (readonly [string, string])[]) => { f.said.length = 0; f.now.org = at(day, accounts, ...more); await f.people.look(); return f.said.filter(l => /^(an-auditor|a-new-name)/.test(l)) }, auditor = { 'an-auditor': 4712 }
+  assert.deepEqual([f.who('an-auditor'), f.user('an-auditor').groups], ['an-auditor in', ['guests', 'me-an-auditor']])
+  assert.deepEqual(await step('2026-12-26', auditor), ['an-auditor is out: their time as a guest is over'], 'somebody took the line away and forgot the number')
+  await step('2026-12-27', auditor); await step('2026-12-28', auditor)
+  assert.equal(f.who('an-auditor'), 'an-auditor out', 'and it stays so')
+  assert.deepEqual(await step('2026-12-28', { 'a-new-name': 4712, 'an-auditor': 77 }), ['a-new-name is new, and not in: their time as a guest is over', 'an-auditor is put right'])
+  assert.equal(f.who('an-auditor', 'a-new-name'), 'an-auditor in, a-new-name out', 'it goes by the number too, and whoever gets the name was no guest')
+  await step('2026-12-29', auditor, line)
+  assert.deepEqual([f.who('an-auditor'), f.user('an-auditor').groups.toSorted()], ['an-auditor in', ['guests', 'me-an-auditor']], 'a new line as a guest counts')
+  // Security puts them out, and their visit ends meanwhile. Each of the two keeps them out by itself.
+  await f.tell(['4712']); await step('2026-12-30', auditor, line)
+  assert.deepEqual(await step('2027-01-21', auditor, line), ['an-auditor is out: their time as a guest is over'])
+  await step('2027-01-22', auditor, ['guests.yaml', JSON.stringify({ 'an-auditor': { until: '2027-02-10' } })])
+  assert.equal(f.who('an-auditor'), 'an-auditor out', 'a new line as a guest is no way past Security')
+  await step('2027-01-23', auditor)
+  assert.deepEqual(await f.tell([], '4712'), [404, { error: '4712 is not in yet: their time as a guest is over', serial: 2, is: { 4712: 'their time as a guest is over' } }])
+  await step('2027-01-24', auditor, team('merchants', { 'ines-carvalho': { role: 'approver', playedBy: 'an-auditor' } }))
+  assert.equal(f.who('an-auditor'), 'an-auditor in', 'in a team they are one of us')
+})
+
+test('the visit ends in the same change that gives the account a new name, or the name to another account', async t => {
+  const at = (accounts: object, ...guests: string[]) => whatOrgSays(org(accounts, checkout, security, ['guests.yaml', JSON.stringify(Object.fromEntries(guests.map(name => [name, { until: '2027-01-20' }])))]), read, new Date('2026-12-25T12:00:00Z')), f = await program(t, at({ 'an-auditor': 4712 }, 'an-auditor'))
+  f.now.org = at({ 'a-new-name': 4712, 'an-auditor': 77 }); await f.people.look()
+  assert.equal(f.who('a-new-name', 'an-auditor'), 'a-new-name out, an-auditor in', 'at once, and not with the next look')
+  f.now.org = at({ 'a-new-name': 77, 'an-auditor': 4712 }, 'an-auditor'); await f.people.look()
+  assert.equal(f.who('a-new-name', 'an-auditor'), 'a-new-name in, an-auditor in', 'a new line as a guest')
+  f.now.org = at({ 'an-auditor': 77, 'a-new-name': 4712 }, 'a-new-name'); await f.people.look()
+  assert.deepEqual([f.who('a-new-name', 'an-auditor'), f.user('a-new-name').groups.toSorted()], ['a-new-name in, an-auditor in', ['guests', 'me-a-new-name']], 'they are a guest under the new name')
+  // Or to one of a team.
+  const played = (accounts: object) => whatOrgSays(org(accounts, team('checkout', { 'leila-haddad': { role: 'engineer', playedBy: 'a-guest' }, 'sofia-marques': 'approver', 'yuki-tanaka': 'approver', 'owen-price': 'engineer', 'ben-whitfield': 'product' }), security), read)
+  f.now.org = at({ 'a-guest': 4713 }, 'a-guest'); await f.people.look(); f.now.org = played({ 'a-guest': 78 }); await f.people.look(); f.now.org = played({ 'a-guest': 78, 'another-name': 4713 }); await f.people.look()
+  assert.equal(f.who('a-guest', 'another-name'), 'a-guest in, another-name out')
+  // Whoever gets a team is one of us, also under a new name, and stays so with a number alone.
+  f.now.org = at({ 'one-more': 4714 }, 'one-more'); await f.people.look(); f.now.org = played({ 'a-guest': 4714 }); await f.people.look(); f.now.org = at({ 'a-guest': 4714 }); await f.people.look()
+  assert.equal(f.who('one-more', 'a-guest'), 'one-more out, a-guest in')
+})
+
+test('whoever was a guest before we wrote numbers down stays out by the name', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read))
+  f.users.set('u99', { id: 'u99', username: 'an-auditor', enabled: false, attributes: { putOut: ['was a guest'] }, groups: [], federatedIdentities: [], credentials: [] })
+  f.now.org = whatOrgSays(org({ 'an-auditor': 4712, 'a-reader': 14 }, checkout, security), read); await f.people.look()
+  assert.equal(f.who('an-auditor', 'a-reader'), 'an-auditor out, a-reader in')
 })
 
 test('a name that changes hands gives the new owner nothing', async t => {
   const f = await fake(t)
-  await bringInStep(whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read), f.keycloak, '')
-  f.user('a-real-account').credentials.push({ id: 'k1', type: 'webauthn' })
-  await bringInStep(whatOrgSays(org({ 'a-real-account': 9999 }, checkout, security), read), f.keycloak, '')
+  await bringInStep(whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read), f.keycloak, '', nobody)
+  f.user('a-real-account').credentials.push({ id: 'k1', type: 'webauthn' }); f.log.length = 0
+  await bringInStep(whatOrgSays(org({ 'a-real-account': 9999 }, checkout, security), read), f.keycloak, '', nobody)
   assert.equal(f.user('a-real-account').federatedIdentities[0].userId, '9999')
-  assert.deepEqual(f.user('a-real-account').credentials, [])
+  assert.deepEqual([f.user('a-real-account').credentials, f.user('a-real-account').enabled], [[], true])
+  assert.deepEqual(f.log.map(l => l.replace(/a-real-account\/?/, '')), ['PUT /users/', 'POST /users/logout', 'DELETE /users/credentials/k1', 'DELETE /users/federated-identity/github', 'POST /users/federated-identity/github', 'PUT /users/'], 'it is shut while it goes from one to the other')
 })
 
 test('a broken file changes nobody in that team, and too many are held', async t => {
-  const f = await fake(t)
-  await bringInStep(whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read), f.keycloak, '')
+  const f = await fake(t), step = async (said: Said, agreed = '') => (await bringInStep(said, f.keycloak, agreed, nobody)).done
+  await step(whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
   const broken = whatOrgSays(org({ 'a-real-account': 4711 }, ['teams/checkout.yaml', '{ not yaml'], team('security', { 'amara-mensah': 'security', 'daniel-cho': 'approver' })), read)
-  assert.deepEqual(await bringInStep(broken, f.keycloak, ''), ['daniel-cho is put right'])
+  assert.deepEqual(await step(broken), ['daniel-cho is put right'])
   assert.equal(f.user('leila-haddad').enabled, true)
   const three = whatOrgSays(org({ 'a-real-account': 4711 }, team('checkout', { 'sofia-marques': 'approver', 'leila-haddad': { role: 'engineer', playedBy: 'a-real-account' } }), security), read)
-  assert.match((await bringInStep(three, f.keycloak, ''))[0], /^HELD.*ben-whitfield,owen-price,yuki-tanaka$/)
+  assert.match((await step(three))[0], /^HELD.*ben-whitfield,owen-price,yuki-tanaka$/)
   assert.equal(f.user('ben-whitfield').enabled, true)
-  assert.equal((await bringInStep(three, f.keycloak, 'ben-whitfield,owen-price,yuki-tanaka')).length, 3)
+  assert.equal((await step(three, 'ben-whitfield,owen-price,yuki-tanaka')).length, 3)
   assert.equal(f.user('ben-whitfield').enabled, false)
-  await assert.rejects(bringInStep(whatOrgSays(org({}, checkout, security), read), f.keycloak, ''), /accounts.yaml is empty/)
+  await assert.rejects(step(whatOrgSays(org({}, checkout, security), read)), /accounts.yaml is empty/)
+})
+
+test('the list counts for the accounts too that a look leaves alone, and the answer names what else keeps somebody shut', async t => {
+  const all = (accounts: object, ...files: (readonly [string, string])[]) => whatOrgSays(org(accounts, ...(files.length ? files : [checkout]), security), read), f = await program(t, all({ 'a-real-account': 4711 }))
+  // Too many get a new name at once, so nobody is taken out until Security agrees. The older account of the same number is open too.
+  f.now.org = all({ 'a-new-name': 4711 }, team('checkout', { 'sofia-marques': 'approver', 'leila-haddad': { role: 'engineer', playedBy: 'a-new-name' } })); await f.people.look()
+  assert.equal(f.who('a-real-account', 'a-new-name'), 'a-real-account in, a-new-name in')
+  await f.tell(['4711', 'owen-price'])
+  assert.equal(f.who('a-real-account', 'a-new-name', 'owen-price', 'yuki-tanaka'), 'a-real-account out, a-new-name out, owen-price out, yuki-tanaka in')
+  assert.deepEqual(await f.tell([], 'owen-price'), [404, { error: 'owen-price is not in yet: company-org has no line for them that somebody can read', serial: 2, is: { 'owen-price': 'company-org has no line for them that somebody can read' } }])
+  f.now.org = all({ 'a-real-account': 4711 }); await f.people.look()
+  f.now.org = all({ 'a-real-account': 77 }, team('checkout', { 'sofia-marques': 'approver' }))
+  assert.match(JSON.stringify(await f.tell([], '77')), /^\[404,.*too many would go at once, and nobody from Security has agreed yet/)
+  // A team file that nobody can read.
+  f.now.org = all({ 'a-real-account': 4711 }); await f.people.look()
+  f.now.org = all({ 'a-real-account': 4711 }, ['teams/checkout.yaml', '{ not yaml']); await f.people.look()
+  await f.tell(['owen-price'])
+  assert.equal(f.who('owen-price', 'yuki-tanaka'), 'owen-price out, yuki-tanaka in')
+  assert.match(JSON.stringify(await f.tell([], 'owen-price')), /^\[404,.*the file of their team can't be read/)
+  f.now.org = all({ 'a-real-account': 4711 }, team('checkout', { ...JSON.parse(checkout[1]).members, 'owen-price': { role: 'engineer', away: '2099-01-01' } }))
+  assert.match(JSON.stringify(await f.tell([], 'owen-price')), /their line says that they are away/)
+  assert.match(JSON.stringify(await f.tell([], '815')), /^\[404,.*company-org has no line for them/)
+  f.now.org = new Error('github.com does not answer: EAI_AGAIN')
+  assert.deepEqual([(await f.tell(['yuki-tanaka']))[0], f.who('yuki-tanaka')], [200, 'yuki-tanaka out'], 'whoever has to go does not wait for GitHub')
+  assert.match(JSON.stringify(await f.tell([], 'yuki-tanaka')), /^\[404,.*EAI_AGAIN/)
+})
+
+test('nobody can read the list: then nobody new comes in, and whoever loses their line still goes', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)), later = whatOrgSays(org({ 'b-real-account': 4712 }, checkout, security), read)
+  const broken: [Record<string, string>, RegExp][] = [[{}, /people-out has no approval.yaml yet.*Then write an empty list: kubectl --context k3d-platform -n sign-in patch configmap people-out --type merge -p '{"data":{"approval.yaml":"out: {}"}}'$/], [{ [APPROVAL]: 'owen-price: by hand' }, /does not say who is out/], [{ [APPROVAL]: '{' }, /Nobody can tell/]]
+  for (const [lines, says] of broken) { f.list.lines = lines; f.list.version++; await assert.rejects(f.people.look(), says) }
+  f.now.org = later; f.list.away = true
+  await assert.rejects(f.people.look(), /^Error: Nobody can tell who is out, so nobody new comes in. Kubernetes answers 500 to GET people-out$/)
+  assert.equal(f.who('a-real-account', 'b-real-account', 'yuki-tanaka'), 'a-real-account out, b-real-account out, yuki-tanaka in')
+  assert.ok(f.said.includes('b-real-account is new, and not in: nobody can tell who is out'))
+  assert.equal((await f.tell(['owen-price']))[0], 503, 'and Pave brings a list again until it is written down')
+  assert.equal(f.who('owen-price'), 'owen-price in')
+  Object.assign(f.list, { away: false, lines: { [APPROVAL]: '{', out: '' } })
+  assert.equal((await f.tell(['owen-price']))[0], 200, 'a new list takes the place of one that nobody can read')
+  await f.people.look()
+  assert.equal(f.who('b-real-account', 'owen-price'), 'b-real-account in, owen-price out')
+})
+
+test('the list from before this one: a new list counts, and nobody new comes in until somebody has compared the two', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read)), now = f.now.org as Said
+  f.list.lines.out = 'b-real-account: put out\nnumber 4712: put out\n'; f.list.version++
+  f.now.org = whatOrgSays(org({ 'a-real-account': 4711, 'b-real-account': 4712 }, checkout, security), read); await f.people.look()
+  assert.equal(f.who('a-real-account', 'b-real-account'), 'a-real-account in, b-real-account out')
+  assert.match(f.people.state.problems.join(), /^"out" in people-out is the list from before.*Then take it away: kubectl .*'{"data":{"out":null}}'$/)
+  assert.deepEqual([(await f.tell(['4711']))[0], f.who('a-real-account')], [200, 'a-real-account out'])
+  assert.match(JSON.stringify(await f.tell([], '4711')), /^\[404,.*4711 is not in yet: .*the list from before/)
+  f.list.lines.out = ''; f.list.version++; await f.people.look()
+  assert.deepEqual([f.who('a-real-account', 'b-real-account'), f.people.state.problems], ['a-real-account in, b-real-account in', now.problems])
+})
+
+test('the list is read once more right before an account opens', async t => {
+  const away = (until?: string) => whatOrgSays(org({ 'a-real-account': 4711 }, team('checkout', { 'owen-price': until ? { role: 'engineer', away: until } : 'engineer', 'sofia-marques': 'approver' }), security), read), f = await program(t, away('2099-01-01'))
+  // Somebody puts Owen out by hand, in a second process, after this look has begun.
+  let reads = 0
+  f.list.read = () => { if (++reads === 2) f.list.lines['owen-price'] = 'T by amara-mensah, by hand' }
+  f.now.org = away(); await f.people.look()
+  assert.deepEqual([reads > 1, f.who('owen-price')], [true, 'owen-price out'])
+  // Or in the moment between this reading and the opening.
+  f.now.org = away('2099-01-01'); delete f.list.lines['owen-price']; f.list.read = () => {}; f.list.version++; await f.people.look()
+  const mend = f.keycloak.mend.bind(f.keycloak)
+  f.keycloak.mend = async (p, now, open) => { if (p.name === 'owen-price' && open) { f.list.lines['owen-price'] = 'T by amara-mensah, by hand'; f.list.version++ } return mend(p, now, open) }
+  f.log.length = 0; f.now.org = away(); await f.people.look()
+  assert.deepEqual([f.log.filter(l => l === 'PUT /users/owen-price').length, f.who('owen-price')], [2, 'owen-price out'], 'it was open for a moment, and this same look shuts it')
+})
+
+test('a database that comes back from its copy brings nobody back in', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
+  await f.tell(['4711'])
+  const before = f.user('a-real-account'); before.enabled = true
+  await f.begin().look()
+  assert.equal(f.who('a-real-account'), 'a-real-account out')
+  // Without a new start of this program, it sees that when it compares all of it, every ten minutes.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); before.enabled = true; t.mock.timers.tick(600_000); await f.people.look()
+  assert.equal(f.who('a-real-account'), 'a-real-account out')
+})
+
+test('one account that can not be shut does not hold up the others, and Pave brings the list again', async t => {
+  const f = await program(t, whatOrgSays(org({}, checkout, security), read)), shut = f.keycloak.shut.bind(f.keycloak)
+  f.keycloak.shut = async (now, was) => { if (now.name === 'sofia-marques') throw new Error('500'); return shut(now, was) }
+  assert.deepEqual(await f.tell(['sofia-marques', 'owen-price']), [503, { error: 'bring this list again: sofia-marques is not shut yet: 500' }])
+  assert.equal(f.who('sofia-marques', 'owen-price'), 'sofia-marques in, owen-price out')
+  f.keycloak.shut = shut
+  await f.people.look()
+  assert.equal(f.who('sofia-marques'), 'sofia-marques out', 'and the next look shuts it, whether Pave comes or not')
+  // An account can be shut, and its sessions still live: the first try stopped halfway.
+  f.away.for = '/logout'
+  assert.equal((await f.tell(['sofia-marques', 'owen-price', 'yuki-tanaka']))[0], 503)
+  assert.deepEqual([f.who('yuki-tanaka'), f.user('yuki-tanaka').sessions], ['yuki-tanaka out', ['a tab']])
+  f.away.for = ''; f.said.length = 0; await f.people.look()
+  assert.deepEqual([f.user('yuki-tanaka').sessions, f.said[0]], [[], 'yuki-tanaka is out: T by amara-mensah'])
+})
+
+test('what somebody did by hand survives every list, and a line that keeps nobody out is named', async t => {
+  const f = await program(t, whatOrgSays(org({ 'a-real-account': 4711 }, checkout, security), read))
+  f.list.lines['4711'] = ''; f.list.version++
+  await f.people.look()
+  assert.equal(f.who('a-real-account'), 'a-real-account out', 'a line without a word counts too')
+  assert.match(JSON.stringify(await f.tell([], '4711')), /4711 is not in yet: they are on the list of those who are out: by hand/)
+  assert.equal(f.people.state.problems.length, 0)
+  Object.assign(f.list.lines, { 'A-Real-Account': 'by hand', '4712': 'by hand', 'Yuki-Tanaka': 'by hand' }); f.list.version++
+  await f.people.look()
+  assert.equal(f.who('yuki-tanaka'), 'yuki-tanaka out', 'capitals do no harm')
+  assert.deepEqual(f.people.state.problems.map(p => p.split('.')[0]), ['people-out: "4712" fits nobody in company-org', 'people-out: "a-real-account" is a real account, and only its number counts'])
+  assert.deepEqual(idle(readList({ [APPROVAL]: '{"serial": 7, "out": {"99": "T by amara-mensah", "gone-long-ago": "T"}}' }), f.now.org as Said), [], 'whoever the approval service names may have no line any more')
 })
 
 test('the second way starts the same image as the first, and that image has its program built in', () => {
@@ -311,105 +512,99 @@ test('the second way starts the same image as the first, and that image has its 
   assert.match(readFileSync(join(import.meta.dirname, '../files-only.yaml'), 'utf8'), /args: \[files, /)
 })
 
-test('the second way: everybody goes into files before Keycloak starts, and whoever Security put out stays out', async () => {
+/** company-org as the two addresses of GitHub answer it, in a file (no-network.ts). */
+function packed(folder: string, files: Map<string, string>) {
+  mkdirSync(join(folder, 'company-org-x/teams'), { recursive: true })
+  for (const [path, text] of files) writeFileSync(join(folder, 'company-org-x', path), text)
+  execFileSync('tar', ['-czf', join(folder, 'org-new.tgz'), '-C', folder, 'company-org-x']); renameSync(join(folder, 'org-new.tgz'), join(folder, 'org.tgz'))
+}
+
+test('the second way: everybody goes into files before Keycloak starts, and whoever is out stays out', async () => {
   const folder = fresh('files-')
-  mkdirSync(join(folder, 'company-org-x/teams'), { recursive: true }); mkdirSync(join(folder, 'to'))
-  for (const [path, text] of org({ 'a-real-account': 4711, 'an-auditor': 4712 }, checkout, security)) writeFileSync(join(folder, 'company-org-x', path), text)
-  execFileSync('tar', ['-czf', join(folder, 'org.tgz'), '-C', folder, 'company-org-x'])
+  packed(folder, org({ 'a-real-account': 4711, 'an-auditor': 4712 }, checkout, security)); mkdirSync(join(folder, 'to'))
   writeFileSync(join(folder, 'seed'), 'seed\n')
-  const write = () => spawnSync(process.execPath, ['--import', './no-network.ts', 'main.ts', 'files', join(import.meta.dirname, '..'), join(folder, 'to')], { cwd: import.meta.dirname, encoding: 'utf8', env: { ...process.env, ORG_TGZ: join(folder, 'org.tgz'), SEED_FILE: join(folder, 'seed'), OUT_FILE: join(folder, 'out') } })
-  for (const list of [undefined, '- owen-price\n', 'owen-price: {']) {
-    if (list) writeFileSync(join(folder, 'out'), list)
-    const no = write()
-    assert.deepEqual([no.status, readdirSync(join(folder, 'to'))], [1, []], 'without a list that somebody can read nobody comes in')
-    assert.match(no.stdout, /Nobody can tell whom Security put out, so nobody comes in/)
+  /** As Kubernetes mounts the list: a file for each line, and folders of its own that begin with two dots. */
+  const write = (lines?: Record<string, string>) => {
+    const list = join(folder, 'out'); rmSync(list, { recursive: true, force: true })
+    if (lines) { mkdirSync(join(list, '..data'), { recursive: true }); for (const [who, word] of Object.entries(lines)) writeFileSync(join(list, who), word) }
+    return spawnSync(process.execPath, ['--import', './no-network.ts', 'main.ts', 'files', join(import.meta.dirname, '..'), join(folder, 'to')], { cwd: import.meta.dirname, encoding: 'utf8', env: { ...process.env, COMPANY_ORG_TGZ: join(folder, 'org.tgz'), SEED_FILE: join(folder, 'seed'), OUT_FOLDER: list } })
   }
-  writeFileSync(join(folder, 'out'), 'owen-price: "2026-12-25T03:00:00.000Z by amara-mensah"\nan-auditor: was a guest\nsofia-marques: was a guest\n')
-  assert.equal(write().status, 0)
+  const list = JSON.stringify({ serial: 7, out: { 4711: '2026-12-25T03:00:00.000Z by amara-mensah', 'gone-long-ago': 'T' } }), wrong: [Record<string, string> | undefined, RegExp][] = [
+    [undefined, /ENOENT/], [{}, /has no approval.yaml yet/], [{ [APPROVAL]: '- owen-price\n' }, /does not say who is out/], [{ [APPROVAL]: 'out: {' }, /Nobody can tell/], [{ [APPROVAL]: list, out: 'owen-price: "T by amara-mensah"' }, /is the list from before/],
+    [{ [APPROVAL]: list, 'A-Real-Account': 'by hand' }, /a-real-account.. is a real account, and only its number counts. Write 4711 instead/], [{ [APPROVAL]: list, 'owen-prise': 'by hand' }, /owen-prise.. fits nobody in company-org.*take this one away too: kubectl .*owen-prise.*null/], [{ [APPROVAL]: list, 'number-4711': 'by hand' }, /number-4711.. fits nobody/],
+  ]
+  for (const [lines, says] of wrong) {
+    const no = write(lines)
+    assert.deepEqual([no.status, readdirSync(join(folder, 'to'))], [1, []], 'without a list that somebody can read nobody comes in, and not with a wrong line either')
+    assert.match(no.stdout, /Nobody can tell who is out, so nobody comes in/); assert.match(no.stdout, says)
+  }
+  assert.match(write({ [APPROVAL]: list, 'owen-price': '', 'yuki-tanaka': 'put out by hand' }).stdout, /9 people are written down for Keycloak, and 3 of them are out/)
   const written = (name: string) => JSON.parse(readFileSync(join(folder, 'to', name), 'utf8'))
   const { users } = written('pavedroads-users-1.json'), groups = written('pavedroads-realm.json').groups.map((g: any) => `/${g.name}`)
   assert.equal(users.length, 9)
-  assert.deepEqual(users.filter((u: any) => !u.enabled).map((u: any) => u.username).sort(), ['an-auditor', 'owen-price'], 'a former guest who is in a team now comes in')
+  assert.deepEqual(users.filter((u: any) => !u.enabled).map((u: any) => u.username).sort(), ['a-real-account', 'owen-price', 'yuki-tanaka'], 'the number counts, whatever the account is called now, and a line without a word counts too')
   assert.deepEqual(users.find((u: any) => u.username === 'a-real-account').federatedIdentities, [{ identityProvider: 'github', userId: '4711', userName: '4711' }])
   for (const u of users) for (const g of u.groups) assert.ok(groups.includes(g), `Keycloak refuses a person whose group ${g} does not exist`)
   assert.ok(written('pavedroads-users-0.json').users.length)
-  writeFileSync(join(folder, 'out'), 'an-older-name: "2026-12-25T03:00:00.000Z by amara-mensah"\nnumber 4711: "2026-12-25T03:00:00.000Z by amara-mensah"\n')
-  assert.match(write().stdout, /9 people are written down for Keycloak, and 1 of them stand/)
-  const shut = () => written('pavedroads-users-1.json').users.filter((u: any) => !u.enabled).map((u: any) => u.username).sort()
-  assert.deepEqual(shut(), ['a-real-account'], 'the number counts, whatever the account is called now')
-  writeFileSync(join(folder, 'out'), 'a-real-account: was a guest\nnumber 4711: "now by amara-mensah"\nowen-price:\nyuki-tanaka: ""\n')
-  assert.equal(write().status, 0)
-  assert.deepEqual(shut(), ['a-real-account', 'owen-price', 'yuki-tanaka'], 'Security counts more than the end of a visit, and a line without a word counts too')
+  assert.equal(write({ [APPROVAL]: 'out: {}' }).status, 0)
+  assert.ok(written('pavedroads-users-1.json').users.every((u: any) => u.enabled), 'an empty list, written by hand')
 })
 
-test('the whole program: reads company-org, brings the sign-in in step, and carries out a signed order once', async t => {
-  const f = await fake(t), folder = fresh('main-'), { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  mkdirSync(join(folder, 'company-org-x/teams'), { recursive: true })
-  for (const [path, text] of org({ 'a-real-account': 4711 }, checkout, security)) writeFileSync(join(folder, 'company-org-x', path), text)
+test('the whole program: reads company-org, brings the sign-in in step, and goes by a signed list and by what is done by hand', async t => {
+  const f = await fake(t), folder = fresh('main-')
   writeFileSync(join(folder, 'seed'), 'seed\n')
-  writeFileSync(join(folder, 'keys.json'), JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'calls', alg: 'EdDSA' }] }))
-  const port = await freePort()
-  const child = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts'], {
-    cwd: import.meta.dirname, stdio: ['ignore', 'pipe', 'inherit'],
-    env: { ...process.env, ORG_TGZ: join(folder, 'org.tgz'), REALM: f.realm, PASS_FILE: f.file, SEED_FILE: join(folder, 'seed'), AGREED_FILE: join(folder, 'none'), OUT_LIST: `${new URL(f.realm).origin}/the-list`, CLUSTER_PASS_FILE: f.file, SIGNERS_FILE: join(folder, 'keys.json'), PORT: String(port), EVERY_MS: '50' },
-  })
+  writeFileSync(join(folder, 'keys.json'), JSON.stringify(KEYS))
+  const port = await freePort(), of = { cwd: import.meta.dirname, env: { ...process.env, COMPANY_ORG_TGZ: join(folder, 'org.tgz'), REALM: f.realm, PASS_FILE: f.file, SEED_FILE: join(folder, 'seed'), AGREED_FILE: join(folder, 'none'), OUT_LIST: f.address, CLUSTER_PASS_FILE: f.file, SIGNERS_FILE: join(folder, 'keys.json'), HOST: '127.0.0.1', PORT: String(port), EVERY_MS: '50' } }
+  const child = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts'], { ...of, stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(() => child.kill())
   let said = ''
   child.stdout.on('data', d => { said += d })
-  for (let i = 0; i < 200 && !said; i++) await new Promise(done => setTimeout(done, 50))
+  const until = async (what: () => unknown) => { for (let i = 0; i < 200 && !await what(); i++) await new Promise(done => setTimeout(done, 50)); assert.ok(await what(), said) }
+  await until(() => said)
   await new Promise(done => setTimeout(done, 300))
   assert.deepEqual(said.match(/"text":".*?"/g), ['"text":"github.com does not answer: EAI_AGAIN"'], 'once, and with a name')
-  execFileSync('tar', ['-czf', join(folder, 'org-new.tgz'), '-C', folder, 'company-org-x']); renameSync(join(folder, 'org-new.tgz'), join(folder, 'org.tgz'))
-  for (let i = 0; i < 200 && f.users.size < 8; i++) await new Promise(done => setTimeout(done, 50))
-  assert.equal(f.users.size, 8, said)
-  for (let i = 0; i < 200 && !said.includes('it works again'); i++) await new Promise(done => setTimeout(done, 50))      // the first look is over. From here on only an order asks Keycloak
-  const b = (d: any) => Buffer.from(JSON.stringify(d)).toString('base64url'), now = Math.floor(Date.now() / 1000)
-  const order = (more: any = {}, typ = 'order+jwt') => { const p = `${b({ alg: 'EdDSA', kid: 'calls', typ })}.${b({ iss: 'approval', aud: 'people', iat: now, exp: now + 60, jti: randomUUID(), order: 'out', name: 'owen-price', by: 'amara-mensah', ...more })}`; return `${p}.${sign(null, Buffer.from(p), privateKey).toString('base64url')}` }
-  const send = async (paper: string) => (await fetch(`http://127.0.0.1:${port}/v1/orders`, { method: 'POST', body: paper })).status
-  for (let i = 0; i < 100 && (await fetch(`http://127.0.0.1:${port}/ready`)).status !== 200; i++) await new Promise(done => setTimeout(done, 50))
-  const paper = order()
+  packed(folder, org({ 'a-real-account': 4711 }, checkout, security))
+  await until(() => f.users.size === 8 && said.includes('it works again'))
+  const send = async (one: string) => { const answer = await fetch(`http://127.0.0.1:${port}/v1/orders`, { method: 'POST', body: one }); return [answer.status, await answer.json()] as [number, any] }
+  const code = async (more: object, typ?: string) => (await send(paper(more, typ)))[0]
+  await until(async () => (await fetch(`http://127.0.0.1:${port}/ready`)).status === 200)
+  const T = 'T by amara-mensah', one = paper({ serial: 10, out: { 'owen-price': T } })
   f.away.now = true
-  assert.equal(await send(paper), 503, 'Pave brings it again')
-  f.away.after = 200
-  assert.deepEqual(await Promise.all([send(paper), new Promise(done => setTimeout(done, 100)).then(() => send(paper))]), [503, 503], 'Pave waits five seconds and brings it again while we still try: that is not done yet')
-  Object.assign(f.away, { now: false, after: 0 })
-  assert.equal(f.user('owen-price').enabled, true)
-  assert.deepEqual((await Promise.all([send(paper), send(paper)])).sort(), [200, 409], `an order is not lost because the sign-in started anew in that minute, and it is carried out once: ${said}`)
+  assert.equal((await send(one))[0], 503, 'Pave brings it again')
+  assert.match(String(f.list.lines[APPROVAL]), /"owen-price": "T by amara-mensah"/, 'it is written down before an account changes, so the next look shuts it, whether Pave comes back or not')
+  f.away.now = false
+  assert.deepEqual(await send(one), [200, { serial: 10, is: { 'owen-price': 'shut' } }])
   assert.equal(f.user('owen-price').enabled, false)
-  assert.equal(said.split('owen-price was put out by').length, 2)
-  assert.match(f.list.out!, /^owen-price: "20.* by amara-mensah"\n$/, 'the second way of the sign-in reads it there')
-  assert.deepEqual([await send(order({ name: 'a-real-account' })), f.list.out!.split('\n').map(line => line.split(':')[0])], [200, ['a-real-account', 'number 4711', 'owen-price', '']], 'a real account by its number too')
-  assert.equal(await send(paper), 409)
-  assert.equal(await send(order({ aud: 'pave' })), 403)
-  assert.equal(await send(order({}, 'call+jwt')), 403)
-  assert.equal(await send(order({ order: 'admin' })), 400)
-  assert.equal(await send(order({ name: 'nobody-of-ours' })), 404)
-  assert.equal(await send(order({ iat: now - 200, exp: now - 100 })), 403, 'its time is over')
-  assert.equal(await send(order({ iat: now + 5, exp: now + 600 })), 200, 'how long a paper lives is written in it, and nowhere here')
-  const changes = f.log.length
-  assert.equal(await send(order({ order: 'in', name: 'yuki-tanaka' })), 200)
-  assert.deepEqual([f.user('yuki-tanaka').enabled, f.log.slice(changes)], [true, []], 'whoever is not out stays signed in when somebody lets them in')
-  assert.equal(said.split('it works again').length, 2, 'said once')
-  // Let in again: whoever hears "done" can sign in from then on. While GitHub is silent nobody can read their line, so it is not done yet.
-  renameSync(join(folder, 'org.tgz'), join(folder, 'org-away.tgz'))
-  const back = order({ order: 'in' })
-  assert.deepEqual([await send(back), await send(back), f.user('owen-price').enabled], [503, 503, false])
-  renameSync(join(folder, 'org-away.tgz'), join(folder, 'org.tgz'))
-  assert.deepEqual([await send(back), f.user('owen-price').enabled], [200, true])
-  // Another name in our files opens nothing. One order takes away whatever keeps this account out, under whichever name it stands.
-  for (const [path, text] of org({ 'a-new-name': 4711 }, checkout, security)) writeFileSync(join(folder, 'company-org-x', path), text.replaceAll('A-Real-Account', 'a-new-name'))
-  execFileSync('tar', ['-czf', join(folder, 'org-new.tgz'), '-C', folder, 'company-org-x']); renameSync(join(folder, 'org-new.tgz'), join(folder, 'org.tgz'))
-  assert.equal(await send(order({ order: 'in', name: 'daniel-cho' })), 200)
-  assert.equal(await send(order({ name: 'daniel-cho' })), 200)
-  assert.equal(await send(order({ order: 'in', name: 'daniel-cho' })), 200, 'our files are read at once')
-  assert.deepEqual([f.user('a-real-account').enabled, f.user('a-new-name').enabled], [false, false])
-  assert.match(f.list.out!, /^a-new-name: .*\na-real-account: .*\nnumber 4711: .*\n$/)
-  assert.equal(await send(order({ order: 'in', name: 'a-new-name' })), 200)
-  assert.deepEqual([f.user('a-real-account').enabled, f.user('a-new-name').enabled, f.list.out], [false, true, ''])
-  assert.match(said, /owen-price was put out by amara-mensah/)
+  assert.equal(await code({ serial: 9 }), 410)
+  assert.equal(await code({ serial: 11, aud: 'pave' }), 403)
+  assert.equal(await code({ serial: 11, order: 'in', name: 'owen-price', by: 'amara-mensah' }, 'order+jwt'), 403, 'an order about one name, as it was before')
+  for (const wrong of [{ out: undefined }, { serial: 'x' }, { out: 'owen-price' }, { asks: 'owen-price' }]) assert.equal(await code({ serial: 11, ...wrong }), 400)
+  const now = Math.floor(Date.now() / 1000)
+  assert.equal(await code({ serial: 11, iat: now - 200, exp: now - 100 }), 403, 'its time is over')
+  assert.equal(await code({ serial: 11, exp: now + 600, out: { 'owen-price': T } }), 200, 'how long a paper lives is written in it, and nowhere here')
+  // By hand, in a second process beside this one.
+  const byHand = async (...words: string[]) => { const run = spawn(process.execPath, ['--import', './no-network.ts', 'main.ts', ...words], { ...of, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; run.stdout.on('data', d => { out += d }); const status = await new Promise(done => run.once('close', done)); return [status, out] as const }
+  const out = await byHand('out', 'A-Real-Account', 'amara-mensah')
+  assert.equal(out[0], 0, out[1]); assert.match(out[1], /4711 is on the list of those who are out now. amara-mensah says so.*\n.*a-real-account is out: by hand/)
+  assert.deepEqual([f.user('a-real-account').enabled, /^20.*Z by amara-mensah, by hand$/.test(String(f.list.lines['4711']))], [false, true])
+  assert.equal((await byHand('out', 'yuki-tanaka', 'amara-mensah'))[0], 0)
+  assert.deepEqual(await send(paper({ serial: 12, asks: ['owen-price'] })), [200, { serial: 12, is: { 'owen-price': 'open' } }])
+  assert.deepEqual([f.user('owen-price').enabled, f.user('a-real-account').enabled, f.user('yuki-tanaka').enabled], [true, false, false], 'a list takes away nothing that somebody did by hand')
+  assert.equal((await byHand('in', '4711', 'amara-mensah'))[0], 0)
+  await until(() => f.user('a-real-account').enabled)
+  const two = ['a-real-account', 'owen-price'], out13 = { serial: 13, out: { 4711: T, 'owen-price': T } }
+  assert.equal(await code(out13), 200)
+  for (const who of two) assert.equal((await byHand('in', who, 'amara-mensah'))[0], 0)
+  await until(() => two.every(who => f.user(who).enabled))
+  assert.equal(await code({ serial: 12, out: { 4711: T } }), 410, 'an older list stays older, however many came in by hand')
+  assert.equal(await code(out13), 200)
+  assert.deepEqual(two.map(who => f.user(who).enabled), [false, false], 'the approval service still says that they are out, and it sends the same list each hour')
+  for (const [words, says] of [[['out', 'nobody-of-ours', 'amara-mensah'], /say the number that GitHub gave it/], [['out', '4711'], /Who, and who says so/]] as const) { const [status, text] = await byHand(...words); assert.equal(status, 1); assert.match(text, says) }
+  delete f.list.lines[APPROVAL]; f.list.version++
+  assert.match((await byHand('in', '4711', 'amara-mensah'))[1], /people-out has no approval.yaml yet.*Then write an empty list: kubectl/)
   const { publicKey: another } = generateKeyPairSync('ed25519')
   writeFileSync(join(folder, 'keys.json'), JSON.stringify({ keys: [{ ...another.export({ format: 'jwk' }), kid: 'calls', alg: 'EdDSA' }] }))
-  assert.equal(await send(order({ order: 'in' })), 403, 'the approval machine has a new key, and the old one counts no more')
+  assert.equal(await code({ serial: 14 }), 403, 'the approval machine has a new key, and the old one counts no more')
   const proved = async (n: string) => (await (await fetch(`http://127.0.0.1:${port}/v1/proved/${n}`)).json() as any).proved
   assert.deepEqual([await proved('815'), await proved('816'), await proved('4711')], [true, false, false], 'who tried to come in without a line has proved their number')
 })
