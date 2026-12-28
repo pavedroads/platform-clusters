@@ -82,6 +82,9 @@ secret() {
   k "$c" create secret generic "$name" -n "$ns" "${args[@]}" --dry-run=client -o yaml | k "$c" apply --server-side --force-conflicts -f -
 }
 
+# settings_of FILE    an option for its chart: the collector of lines reads its settings only when it starts, so it starts again when they changed
+settings_of() { printf 'fluent-bit.podAnnotations.settings=%s' "$(sha256sum < "$1" | cut -c1-16)"; }
+
 # trust CLUSTER NAMESPACE [more files]    gives a plane the CA of the platform's gateway, so that its agent knows whom it calls
 trust() {
   local f="$TMP/gateway-ca.$1.$2"

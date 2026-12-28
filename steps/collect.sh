@@ -14,7 +14,7 @@ one_collector() {
   sed "s/CLUSTER/$c/" openriti/fluent-bit-data-plane.yaml | k "$c" apply -f -
   sender "$c" >/dev/null; secret "$c" $SIGNALS signals-pass "username=signals/$c.name" "password=signals/$c" "header=signals/$c.header"      # the door asks for it
   chart "$c" $SIGNALS observability-metrics-prometheus observability-metrics-prometheus -f openriti/values-metrics-data-plane.yaml --timeout 15m
-  chart "$c" $SIGNALS observability-logs-opensearch observability-logs-opensearch -f openriti/values-logs-data-plane.yaml --set "fluentBitCustomizations.clusterInstance=$c" --timeout 15m
+  chart "$c" $SIGNALS observability-logs-opensearch observability-logs-opensearch -f openriti/values-logs-data-plane.yaml --set "fluentBitCustomizations.clusterInstance=$c" --set-string "$(settings_of openriti/fluent-bit-data-plane.yaml)" --timeout 15m
   chart "$c" $SIGNALS observability-tracing-opensearch observability-tracing-opensearch -f openriti/values-traces-data-plane.yaml --timeout 15m
   figures_sender "$c"
   k "$c" apply -f openriti/topics-figures.yaml -f openriti/gateway-figures.yaml -f openriti/copies-figures.yaml

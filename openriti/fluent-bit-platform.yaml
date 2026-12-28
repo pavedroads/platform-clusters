@@ -38,6 +38,13 @@ data:
         storage.type          filesystem
         Tag                   kube.*
 
+    # Each call over the link to the other two clusters, and it is many a second. The filter in those clusters keeps every call that changes something or is refused, so here only what failed stays.
+    [FILTER]
+        Name                  grep
+        Match                 kube.var.log.containers.cluster-gateway-*
+        Exclude               log "msg":"HTTP proxy request received"
+        Exclude               log "msg":"HTTP proxy request completed".*"statusCode":(200|201|404)\b
+
     [FILTER]
         Name                  kubernetes
         Buffer_Size           15MB

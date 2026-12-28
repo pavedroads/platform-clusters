@@ -135,8 +135,8 @@ spec:
     - name: blocked-calls
       interval: 30s
       rules:
-        # What our walls refused within five minutes. POLICY_DENIED is a call. A lookup or a path that is refused has no reason in Cilium. Any other reason is a packet
-        # that got lost, with no door behind it. A figure that is new counts in full: whoever tries a thousand doors does it in seconds.
+        # What our walls refused within five minutes. POLICY_DENIED is a call, or an answer on an old connection to a copy that is gone. A lookup or a path that is refused has no reason
+        # in Cilium. Any other reason is a packet that got lost, with no door behind it. A figure that is new counts in full: whoever tries a thousand doors does it in seconds.
         - record: pave:refused:5m
           expr: |
             (hubble_drop_total{reason=~"POLICY_DENIED|DROP_REASON_UNKNOWN", source_workload!=""}

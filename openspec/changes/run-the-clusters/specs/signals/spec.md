@@ -43,6 +43,15 @@ Who may read SHALL follow from `data` in the app file. `confidential`: its own t
 - **THEN** they see them, and Checkout sees that they looked
 - **AND** a week later the same question is refused
 
+### Requirement: No line that nobody needs
+
+A line that says only that the platform read something and got an answer SHALL be dropped before it leaves the cluster. What changed something, or was refused, SHALL stand there once. No line of an app is dropped for this.
+
+#### Scenario: OpenRiti reads all night
+
+- **WHEN** OpenRiti reads production many times a second, changes the wall of `payouts` once, and one of its questions is refused
+- **THEN** the store holds two lines about it, the change and the refusal, each with its time
+
 ### Requirement: Kept for a while, then gone
 
 Other lines and traces SHALL be deleted after 30 days, in the small demo after 3, and figures after 45. What has to be known for longer stands in the run record.

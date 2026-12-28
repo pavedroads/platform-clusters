@@ -45,3 +45,28 @@ test('in production it ends programs, and never data: no room of an app, no data
 test('and still brings an app', () => {
   for (const [group, what] of [['', 'namespaces'], ['apps', 'deployments'], ['batch', 'cronjobs'], ['external-secrets.io', 'externalsecrets'], ['cilium.io', 'ciliumnetworkpolicies'], ['postgresql.cnpg.io', 'clusters']] as const) assert.ok(may('patch', group, what), what)
 })
+
+test('each call over the link stands in our lines once, when it changed something or was refused. What was only read stands nowhere', () => {
+  const conf = ['openriti/fluent-bit-data-plane.yaml', 'openriti/fluent-bit-platform.yaml'].map(path => objects(files.find(file => file.path === path)!)[0].data['fluent-bit.conf'] as string)
+  const filters = conf.flatMap(one => one.split(/^(?=\[)/m)).filter(part => /^\s+Name\s+grep$/m.test(part))
+    .map(part => ({ of: part.match(/^\s+Match\s+kube\.var\.log\.containers\.(\S+)\*$/m)![1]!, drops: [...part.matchAll(/^\s+Exclude\s+log (.+)$/gm)].map(hit => new RegExp(hit[1]!)) }))
+  assert.deepEqual(filters.map(one => one.of), ['link-filter-', 'cluster-agent-dataplane-', 'cluster-gateway-'], 'no app and no other program loses a line')
+  for (const one of conf) assert.ok(one.indexOf('grep') < one.indexOf('kubernetes'), 'nobody asks Kubernetes about a line that goes nowhere')
+  const stays = (program: string, line: string) => !filters.find(one => program.startsWith(one.of))!.drops.some(drop => drop.test(line))
+  const call = (verb: string, code: number, server = 'kubernetes/api') => `10.42.0.14:55492 [28/Dec/2026:17:36:46.174] agent~ ${server} 0/0/0/1/1 ${code} 436 - - ---- 1/1/0/0/0 0/0 "${verb} https://link-filter.openriti-data-plane.svc:8443/apis/apps/v1/deployments HTTP/1.1"`
+  const said = (msg: string, more: object) => JSON.stringify({ time: '2026-12-28T17:36:46.183Z', level: 'INFO', msg, component: 'router', ...more })
+  for (const verb of ['PATCH', 'POST', 'PUT', 'DELETE']) assert.ok(stays('link-filter-1', call(verb, 200)), verb)
+  for (const code of [400, 401, 403, 409, 429, 500, 503]) assert.ok(stays('link-filter-1', call('GET', code)), `a question that got ${code}`)
+  assert.ok(stays('link-filter-1', '10.42.0.148:37398 [28/Dec/2026:17:36:46.538] agent/1: Connection closed during SSL handshake'))
+  assert.ok(!stays('link-filter-1', call('GET', 200)) && !stays('link-filter-1', call('GET', 404, 'agent/<NOSRV>').replace('----', 'LR--')))
+  for (const [program, ends, begins] of [['cluster-agent-dataplane-1', 'agent request completed', ['received HTTP tunnel request', 'agent routing request to backend']], ['cluster-gateway-1', 'HTTP proxy request completed', ['HTTP proxy request received']]] as const) {
+    for (const msg of begins) assert.ok(!stays(program, said(msg, { method: 'PATCH', path: '/apis/apps/v1/deployments' })), msg)
+    for (const [code, kept] of [[200, false], [201, false], [404, false], [403, true], [409, true], [500, true], [2000, true]] as const) assert.equal(stays(program, said(ends, { statusCode: code, bodySize: 173 })), kept, `${ends} ${code}`)
+    for (const msg of ['connected to control plane', 'connection lost, reconnecting', 'backend request failed']) assert.ok(stays(program, said(msg, {})), msg)
+  }
+})
+
+test('the collector of lines starts again when its settings changed: it reads them only then', () => {
+  for (const [step, file] of [['steps/signals.sh', 'openriti/fluent-bit-platform.yaml'], ['steps/collect.sh', 'openriti/fluent-bit-data-plane.yaml']] as const) assert.ok(text(step).includes(`--set-string "$(settings_of ${file})"`), step)
+  assert.match(text('lib.sh'), /^settings_of\(\) \{ printf 'fluent-bit\.podAnnotations\.settings=%s' "\$\(sha256sum < "\$1" \| cut -c1-16\)"; \}$/m)
+})
