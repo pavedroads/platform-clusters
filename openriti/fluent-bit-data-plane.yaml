@@ -38,6 +38,19 @@ data:
         storage.type          filesystem
         Tag                   kube.*
 
+    # The link to OpenRiti reads this cluster many times a second, and the filter, the agent and the gateway each write down every call. On 28 December that was 93 of 100 lines, and the store of
+    # lines had no memory left. Now what was only read goes nowhere. A call that changes something, or that is refused, stands among the lines of the filter. The file on the node has all of it for some hours.
+    [FILTER]
+        Name                  grep
+        Match                 kube.var.log.containers.link-filter-*
+        Exclude               log agent~ \S+ \S+ (200|404) \d+ - - \S+ \S+ \S+ "GET
+
+    [FILTER]
+        Name                  grep
+        Match                 kube.var.log.containers.cluster-agent-dataplane-*
+        Exclude               log "msg":"(received HTTP tunnel request|agent routing request to backend)"
+        Exclude               log "msg":"agent request completed".*"statusCode":(200|201|404)\b
+
     [FILTER]
         Name                  kubernetes
         Buffer_Size           15MB

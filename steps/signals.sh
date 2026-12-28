@@ -26,7 +26,7 @@ signals() {
   admin_of_lines
   chart platform $SIGNALS openriti-observability-plane openriti-observability-plane -f openriti/values-observability-plane.yaml -f sign-in/openriti-observability-plane.sign-in.yaml --timeout 15m
   k platform apply -f openriti/fluent-bit-platform.yaml
-  chart platform $SIGNALS observability-logs-opensearch observability-logs-opensearch -f openriti/values-logs-platform.yaml --timeout 20m
+  chart platform $SIGNALS observability-logs-opensearch observability-logs-opensearch -f openriti/values-logs-platform.yaml --set-string "$(settings_of openriti/fluent-bit-platform.yaml)" --timeout 20m
   k platform -n $SIGNALS rollout status statefulset/opensearch-master --timeout=1200s
   done_soon opensearch-setup-logs
   chart platform $SIGNALS observability-tracing-opensearch observability-tracing-opensearch -f openriti/values-traces-platform.yaml --timeout 15m
