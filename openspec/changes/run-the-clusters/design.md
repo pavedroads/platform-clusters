@@ -55,10 +55,8 @@ The demo runs in two virtual machines on one computer. On 25 December both stood
 
 ## Not tried yet
 
-- The narrow link, also when an app ends and its database stays: proof 3.
-- The whole last check: proof 4. Of Kyverno 1.20.1 there is only a candidate.
-- The company sign-in in front of the private gateway, and a limit for floods at the public one.
-- Coming back after a restart, and Flux with the cell maker.
+- An app that ends over the narrow link while its database stays: proof 3. The link itself works in both clusters with apps since 25 December 2026.
+- The rest of the last check: proof 4. On 25 December 2026 we tried 29 cases in production and in staging, and each came out right. A few cases are left, and then all of them once more with the internet off. We run Kyverno 1.20.1 as a candidate.
 - Cilium's proof of both sides, beta as we remember.
-- Stores that add and refuse to change or delete.
+- The store for images: that it refuses to change or delete. And a copy whose time is over: that it goes by itself. The store for the copies of run records refused both on 25 December 2026, for Pave and for the administrator.
 - The key service opened by two halves of one password.
