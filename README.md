@@ -88,7 +88,7 @@ No computer for that? `npm ci && npm test` looks at every file here in about two
 
 ## How a change gets in
 
-A pull request, its checks, a yes from a second person, and Pave makes the version. (A person made the first one by hand.) On the machine `./up` with the steps that changed brings it in, and `./check` looks at the result.
+A pull request, its checks, a yes from a second person, and Pave makes the version. (So far a person has made each one by hand.) On the machine `./up` with the steps that changed brings it in, and `./check` looks at the result.
 
 **The spec** says what this repository promises: [why and what](openspec/changes/run-the-clusters/proposal.md), [how](openspec/changes/run-the-clusters/design.md), [what is done and what is not](openspec/changes/run-the-clusters/tasks.md).
 
