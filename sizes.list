@@ -75,7 +75,7 @@ nonprod            650  10 PostgreSQL, one for each app in each place           
 nonprod            120  4 topics, a small NATS server for each                    30 each. They took 23 to 33
 nonprod            160  the files of one app in two places                        80 each. They took 73 and 84
 nonprod            200  one test copy of a change at a time                       two components and a database. ledger took 99
-nonprod            250  three practice apps in two places                         measured. practice-app and practice-caller go away
+nonprod            100  the practice app in two places                            measured 49 + 50, 28 December 2026
 
 production-1        60  what Kubernetes keeps free: below it, it ends programs     "eviction-hard" in k3d/*.yaml
 production-1      1520  Kubernetes itself, containerd, the helper of each pod     measured 943 + 572 with 19 pods
