@@ -39,7 +39,8 @@ data:
         Tag                   kube.*
 
     # The link to OpenRiti reads this cluster many times a second, and the filter, the agent and the gateway each write down every call. On 28 December that was 93 of 100 lines, and the store of
-    # lines had no memory left. Now what was only read goes nowhere. A call that changes something, or that is refused, stands among the lines of the filter. The file on the node has all of it for some hours.
+    # lines had no memory left. Now what was only read goes nowhere. A call that changes something, or that Kubernetes refuses, stands among the lines of the filter. One question leaves no line
+    # although the filter refuses it itself: OpenRiti asks after each change which secrets there are. The file on the node has all of it for some hours.
     [FILTER]
         Name                  grep
         Match                 kube.var.log.containers.link-filter-*

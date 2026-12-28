@@ -46,7 +46,7 @@ test('and still brings an app', () => {
   for (const [group, what] of [['', 'namespaces'], ['apps', 'deployments'], ['batch', 'cronjobs'], ['external-secrets.io', 'externalsecrets'], ['cilium.io', 'ciliumnetworkpolicies'], ['postgresql.cnpg.io', 'clusters']] as const) assert.ok(may('patch', group, what), what)
 })
 
-test('each call over the link stands in our lines once, when it changed something or was refused. What was only read stands nowhere', () => {
+test('a change over the link stands in our lines once, and a refusal once for each program that it passed. What was only read stands nowhere, and neither does the question which secrets there are', () => {
   const conf = ['openriti/fluent-bit-data-plane.yaml', 'openriti/fluent-bit-platform.yaml'].map(path => objects(files.find(file => file.path === path)!)[0].data['fluent-bit.conf'] as string)
   const filters = conf.flatMap(one => one.split(/^(?=\[)/m)).filter(part => /^\s+Name\s+grep$/m.test(part))
     .map(part => ({ of: part.match(/^\s+Match\s+kube\.var\.log\.containers\.(\S+)\*$/m)![1]!, drops: [...part.matchAll(/^\s+Exclude\s+log (.+)$/gm)].map(hit => new RegExp(hit[1]!)) }))
@@ -58,7 +58,7 @@ test('each call over the link stands in our lines once, when it changed somethin
   for (const verb of ['PATCH', 'POST', 'PUT', 'DELETE']) assert.ok(stays('link-filter-1', call(verb, 200)), verb)
   for (const code of [400, 401, 403, 409, 429, 500, 503]) assert.ok(stays('link-filter-1', call('GET', code)), `a question that got ${code}`)
   assert.ok(stays('link-filter-1', '10.42.0.148:37398 [28/Dec/2026:17:36:46.538] agent/1: Connection closed during SSL handshake'))
-  assert.ok(!stays('link-filter-1', call('GET', 200)) && !stays('link-filter-1', call('GET', 404, 'agent/<NOSRV>').replace('----', 'LR--')))
+  assert.ok(!stays('link-filter-1', call('GET', 200)) && !stays('link-filter-1', call('GET', 404, 'agent/<NOSRV>').replace('----', 'LR--')))      // the second one is the question for all secrets, which the filter answers itself
   for (const [program, ends, begins] of [['cluster-agent-dataplane-1', 'agent request completed', ['received HTTP tunnel request', 'agent routing request to backend']], ['cluster-gateway-1', 'HTTP proxy request completed', ['HTTP proxy request received']]] as const) {
     for (const msg of begins) assert.ok(!stays(program, said(msg, { method: 'PATCH', path: '/apis/apps/v1/deployments' })), msg)
     for (const [code, kept] of [[200, false], [201, false], [404, false], [403, true], [409, true], [500, true], [2000, true]] as const) assert.equal(stays(program, said(ends, { statusCode: code, bodySize: 173 })), kept, `${ends} ${code}`)

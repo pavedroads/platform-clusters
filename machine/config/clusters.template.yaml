@@ -29,12 +29,15 @@ write_files:
       # Memory that no program has touched for a while is kept compressed, in memory itself. Nothing of it goes to a disk.
       # Without it the nodes gave files back that their programs were reading, and read them again at once. On 28 December 2026 all three clusters stood still for 25 seconds because of that.
       # Only Kubernetes itself, its helpers and the stores use it. Kubernetes keeps the memory of the pods out of it.
+      # The device is new a moment before it gets its size, and the system may still be looking at it then. So a first try can fail, and it is tried again.
       [Unit]
       Description=Quiet memory, kept compressed
       Before=docker.service
       [Service]
       Type=oneshot
       RemainAfterExit=yes
+      Restart=on-failure
+      RestartSec=2
       ExecStart=/usr/sbin/modprobe zram num_devices=1
       ExecStart=/usr/sbin/zramctl --algorithm lz4 --size 4G /dev/zram0
       ExecStart=/usr/sbin/mkswap --label quiet /dev/zram0
