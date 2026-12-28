@@ -43,7 +43,7 @@ const FILES: { [path: string]: [file: string, type: string] } = { '/': ['page.ht
 const HEAD = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' }
 const ROUTES: { [call: string]: (request: IncomingMessage) => Promise<object> } = {
   'GET /v1/apps': async () => ({ apps: (await appsIn(kube)).map(({ app, back, marked, use }) => ({ app, canGoBack: Object.keys(back).length > 0, ...(marked && use ? { use: { do: use.do, who: use.who, at: use.at, state: use.state } } : {}) })), keys: Object.values(keys()).flat().map(k => k.id) }),
-  // The last ten of each app, and the newest at the end: Pave takes over the last one, and Security hears of each.
+  // The last ten of each app, and the newest at the end: Pave takes over the last one, also what somebody took back before they stopped the app. Security hears of each.
   'GET /v1/uses': async () => ({ uses: (await appsIn(kube)).flatMap(({ app, use }) => use ? [...use.before ?? [], use].map(one => ({ app, do: one.do, who: one.who, at: one.at, state: one.state, ...(one.over ? { over: one.over } : {}) })) : []), refused }),
   'POST /v1/ask': async request => {
     const { do: act, app } = await body(request)
