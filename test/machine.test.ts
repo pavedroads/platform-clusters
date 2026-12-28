@@ -15,6 +15,8 @@ test('Quiet memory is kept compressed before anything of ours starts, and never 
   const machine = parse(text('machine/config/clusters.template.yaml')) as { write_files: { path: string, content: string }[], runcmd: string[] }, file = (path: string) => machine.write_files.find(one => one.path === path)!.content
   const unit = file('/etc/systemd/system/quiet-memory.service'), starts = [...unit.matchAll(/^ExecStart=(.*)$/gm)].map(([, line]) => line!)
   assert.match(unit, /^Before=docker\.service$/m)
+  assert.match(unit, /^Type=oneshot\nRemainAfterExit=yes\nRestart=on-failure\nRestartSec=2$/m, 'the system looks at the new device in the same moment, and then the first try fails')
+  assert.match(text('check'), /'\^\/dev\/zram0 '/, 'and ./check sees it when it does not run, also on a machine from before')
   assert.deepEqual(starts.map(line => line.split(' ')[0]), ['/usr/sbin/modprobe', '/usr/sbin/zramctl', '/usr/sbin/mkswap', '/usr/sbin/swapon'])
   for (const line of starts.slice(1)) assert.match(line, / \/dev\/zram0$/, 'zram lies in memory. Any other place would write what programs hold, also a secret, onto a disk')
   assert.match(file('/etc/sysctl.d/60-clusters.conf'), /^vm\.swappiness = 100\nvm\.page-cluster = 0$/m)

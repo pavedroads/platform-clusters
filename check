@@ -10,6 +10,10 @@ has() { if grep -q -- "$3" <<<"$2"; then ok "$1"; else no "$1: $(head -c 300 <<<
 code() { curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Host: $1.pavedroads.localhost:7080" "http://127.0.0.1:7080${2:-/}" || true; }
 ask() { k "$1" -n check exec pod/ask -- "${@:2}" 2>&1 || true; }          # one command inside a pod of that cluster
 
+echo "== the machine"
+# Our own machine has this file. On any other computer there is nothing to look at.
+[ ! -e /etc/sysctl.d/60-clusters.conf ] || has "quiet memory is kept compressed" "$(</proc/swaps)" '^/dev/zram0 '
+
 echo "== the clusters"
 for c in "${CLUSTERS[@]}"; do k "$c" delete namespace check check-staging --ignore-not-found --timeout=90s >/dev/null; done      # an earlier check may still be tidying up
 for c in "${CLUSTERS[@]}"; do

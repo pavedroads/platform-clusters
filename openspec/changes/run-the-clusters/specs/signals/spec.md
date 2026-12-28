@@ -45,12 +45,12 @@ Who may read SHALL follow from `data` in the app file. `confidential`: its own t
 
 ### Requirement: No line that nobody needs
 
-A line that says only that the platform read something and got an answer SHALL be dropped before it leaves the cluster. What changed something, or was refused, SHALL stand there once. No line of an app is dropped for this.
+A line that says only that the platform read something and got an answer SHALL be dropped before it leaves the cluster. What changed something SHALL stand there once, and what Kubernetes refused once for each of our programs that it passed (the filter, the agent, the gateway). The filter's own answer to "which secrets are there?" leaves no line, because OpenRiti asks that after each change. No line of an app is dropped for this.
 
 #### Scenario: OpenRiti reads all night
 
 - **WHEN** OpenRiti reads production many times a second, changes the wall of `payouts` once, and one of its questions is refused
-- **THEN** the store holds two lines about it, the change and the refusal, each with its time
+- **THEN** the store holds one line about the change, and one from each of the three programs about the refusal, each with its time
 
 ### Requirement: Kept for a while, then gone
 
