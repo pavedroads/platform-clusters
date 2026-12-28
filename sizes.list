@@ -8,13 +8,13 @@
 #
 # where            MiB  what                                                      how we know
 limit            22528  the virtual machine                                       MEMORY in machine/compose.yaml
-shared            1536  what two nodes may count on, and one of them can have     five apps went through their first versions with it, 25 December 2026
+shared            1920  what two nodes may count on, and one of them can have     1536: five apps went through their first versions with it, 25 December 2026. 384: the last line of this list
 cap platform      7424
 cap nonprod       6784
 cap production-1  4736
 cap production-2  3072
 cap stores         512
-cap system        1536
+cap system        1920
 
 platform            60  what Kubernetes keeps free: below it, it ends programs     "eviction-hard" in k3d/*.yaml
 platform          1920  Kubernetes itself, containerd, the helper of each pod     measured 979 + 939 with 42 pods. GOGC=50 in k3d/*.yaml takes 400 away
@@ -130,3 +130,4 @@ stores             250  files (SeaweedFS)                                       
 
 system            1380  Linux, SSH, Docker, containerd                            measured: 513 before anything runs, 608 of the kernel, 260 for the programs
 system             150  the memory in which Linux keeps files at hand             the rest
+system             380  quiet memory, compressed (machine/config)                 measured 326 to 371. It held 860 to 1,090 of the nodes and the stores, so they have that much more for files
