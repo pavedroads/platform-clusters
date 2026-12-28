@@ -17,11 +17,30 @@ write_files:
       fs.file-max = 2097152
       vm.max_map_count = 262144
       vm.overcommit_memory = 1
+      vm.swappiness = 100
+      vm.page-cluster = 0
       net.ipv4.ip_forward = 1
       net.core.somaxconn = 4096
       kernel.panic = 10
   - path: /etc/modules-load.d/clusters.conf
     content: "br_netfilter\noverlay\nvxlan\nwireguard\nxt_socket\nxt_TPROXY\nip_set\ncls_bpf\nsch_ingress\nnf_tables\niptable_nat\niptable_mangle\niptable_raw\n"
+  - path: /etc/systemd/system/quiet-memory.service
+    content: |
+      # Memory that no program has touched for a while is kept compressed, in memory itself. Nothing of it goes to a disk.
+      # Without it the nodes gave files back that their programs were reading, and read them again at once. On 28 December 2026 all three clusters stood still for 25 seconds because of that.
+      # Only Kubernetes itself, its helpers and the stores use it. Kubernetes keeps the memory of the pods out of it.
+      [Unit]
+      Description=Quiet memory, kept compressed
+      Before=docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/modprobe zram num_devices=1
+      ExecStart=/usr/sbin/zramctl --algorithm lz4 --size 4G /dev/zram0
+      ExecStart=/usr/sbin/mkswap --label quiet /dev/zram0
+      ExecStart=/usr/sbin/swapon --priority 100 /dev/zram0
+      [Install]
+      WantedBy=multi-user.target
   - path: /etc/docker/daemon.json
     content: '{"log-driver":"local","log-opts":{"max-size":"20m","max-file":"3"},"insecure-registries":["store:5000","127.0.0.1:5000"],"default-address-pools":[{"base":"10.200.0.0/16","size":24}],"live-restore":true}'
   - path: /etc/apt/apt.conf.d/60-updates
@@ -40,6 +59,7 @@ package_update: true
 runcmd:
   - systemctl restart systemd-modules-load
   - sysctl --system
+  - systemctl enable --now quiet-memory
   - systemctl enable --now docker fstrim.timer
   - install -d -o demo -g demo /srv/store /srv/tools /srv/clusters /srv/log
   - touch /var/lib/machine-is-ready

@@ -11,6 +11,16 @@ test('the machine of the clusters has the memory that sizes.list shares out', ()
   assert.equal(Number(compose.services.clusters.environment.MEMORY), read(text('sizes.list')).limit)
 })
 
+test('Quiet memory is kept compressed before anything of ours starts, and never on a disk', () => {
+  const machine = parse(text('machine/config/clusters.template.yaml')) as { write_files: { path: string, content: string }[], runcmd: string[] }, file = (path: string) => machine.write_files.find(one => one.path === path)!.content
+  const unit = file('/etc/systemd/system/quiet-memory.service'), starts = [...unit.matchAll(/^ExecStart=(.*)$/gm)].map(([, line]) => line!)
+  assert.match(unit, /^Before=docker\.service$/m)
+  assert.deepEqual(starts.map(line => line.split(' ')[0]), ['/usr/sbin/modprobe', '/usr/sbin/zramctl', '/usr/sbin/mkswap', '/usr/sbin/swapon'])
+  for (const line of starts.slice(1)) assert.match(line, / \/dev\/zram0$/, 'zram lies in memory. Any other place would write what programs hold, also a secret, onto a disk')
+  assert.match(file('/etc/sysctl.d/60-clusters.conf'), /^vm\.swappiness = 100\nvm\.page-cluster = 0$/m)
+  assert.ok(machine.runcmd.indexOf('systemctl enable --now quiet-memory') < machine.runcmd.findIndex(line => line.includes('docker')), 'at the first start too')
+})
+
 test('One door, on the computer itself: no port is open to another computer', () => {
   const ports = Object.values(compose.services).flatMap(one => one.ports ?? []) as string[]
   assert.ok(ports.length > 0)

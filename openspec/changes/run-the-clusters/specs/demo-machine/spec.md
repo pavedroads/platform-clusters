@@ -78,6 +78,13 @@ A list SHALL say how much memory each piece needs. A check SHALL refuse a list w
 
 The places together MAY take a little more than the machine has, because not all of them start a second version in the same minute. The list SHALL say how much, and the check SHALL refuse more than that. When the machine is full all the same, production SHALL be the last to give memory back.
 
+Memory that no program has touched for a while SHALL be kept compressed in the machine's own memory, and never on a disk.
+
+#### Scenario: Two releases at once
+
+- **WHEN** two apps have a second version beside the first, and a third gets a new version in staging
+- **THEN** the nodes keep the files that their programs are reading, and no cluster stands still
+
 #### Scenario: Everybody wants memory at once
 
 - **WHEN** the machine is full, and a second portal starts beside the first
