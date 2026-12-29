@@ -16,7 +16,13 @@ const proof = async (digest: string, text: string, REPO = "pavedroads/refunds"):
   await github.registry.putDocument(REPO, it);
   return it.digest;
 };
-const fill = async (seen: Seen, now: number): Promise<number> => (await round({ from: github.registry, to: store.registry, machines: ["linux/amd64"] }, REPO, seen, now, line => said.push(line))).added;
+const once = (seen: Seen, now: number) => round({ from: github.registry, to: store.registry, machines: ["linux/amd64"] }, REPO, seen, now, line => said.push(line));
+const fill = async (seen: Seen, now: number): Promise<number> => (await once(seen, now)).added;
+/** A round in which nothing went wrong. On a busy machine a call can fail, and then the filler tries that image again in the next round. For a test that counts, it has to be there first. */
+const calm = async (seen: Seen, now: number): Promise<void> => {
+  for (let i = 0; i < 5; i++) if ((await once(seen, now)).failed === 0) return;
+  assert.fail(`five rounds, and something went wrong in each: ${said.filter(line => /not brought/.test(line)).join("; ")}`);
+};
 
 describe("our own store is filled", () => {
   test("with a signed image, its layers and its proofs", async () => {
@@ -42,7 +48,7 @@ describe("our own store is filled", () => {
   test("with a proof that comes to an old image, within the hour", async () => {
     const seen: Seen = new Map(), digest = github.image(REPO, { layers: ["a"] });
     await proof(digest, "record");
-    for (const now of [0, 2 * HOUR]) await fill(seen, now);
+    for (const now of [0, 2 * HOUR]) await calm(seen, now);
     const anHour = async (from: number): Promise<number> => { let came = 0; for (let minute = 1; minute <= 60; minute++) came += await fill(seen, from + minute * MINUTE); return came; };
     const before = github.asked.length;
     assert.equal(await anHour(2 * HOUR), 0);
@@ -54,7 +60,7 @@ describe("our own store is filled", () => {
   test("without a round that looks at all old images and holds up a new one", async () => {
     const seen: Seen = new Map(), each: number[] = [];
     for (let n = 0; n < 40; n++) await proof(github.image(REPO, { layers: [`${n}`] }), `record ${n}`);
-    for (const now of [0, 2 * HOUR]) await fill(seen, now);
+    for (const now of [0, 2 * HOUR]) await calm(seen, now);
     for (let minute = 1; minute <= 60; minute++) { const before = github.asked.length; await fill(seen, 2 * HOUR + minute * MINUTE); each.push(github.asked.length - before - 1); }
     assert.equal(each.reduce((sum, n) => sum + n), 40);
     assert.ok(Math.max(...each) < 8, `${Math.max(...each)} of 40 in one round`);
