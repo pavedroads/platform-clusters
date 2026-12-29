@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { type Seen, all, copyImage, round } from "../fill.ts";
-import { namesOf } from "../../../words.js";
 import { MANIFEST } from "../registry.ts";
 import { apps } from "../repositories.ts";
 import { type Fake, fakeRegistry } from "./fake-registry.ts";
@@ -87,44 +86,33 @@ describe("our own store is filled", () => {
   });
 });
 
-describe("The repository gets another name", () => {
-  // Every name that this repository has had, the newest first. The old ones go when nothing in production was signed under them any more.
-  const names = namesOf("product-api-refunds") as [string, string, string], [NEW, MIDDLE] = names.map(name => `pavedroads/${name}`) as [string, string], tell = (line: string): void => { said.push(line); };
-  const before = apps(`${names[2]}: checkout\n`, tell), then = apps(`${names[0]}: checkout\n`, () => assert.fail());
+describe("An app lies in our store under its own name", () => {
+  const FROM = "pavedroads/product-api-refunds", EMPTY = "pavedroads/product-api-loyalty", tell = (line: string): void => { said.push(line); };
+  const lines = apps("product-api-loyalty: merchants\nproduct-api-refunds: checkout\n", () => assert.fail());
   const way = (): { from: Fake["registry"]; to: Fake["registry"] } => ({ from: github.registry, to: store.registry });
 
-  test("what lies under each name that it has had goes to the app", async () => {
-    const seen: Seen = new Map(), old = github.image(REPO, { layers: ["a"] });
-    await proof(old, "record");
-    assert.equal(await all(way(), before, seen, new Set(), 0, tell), 0);
-    const next = github.image(NEW, { layers: ["a", "b"] }), record = await proof(next, "record of the next one", NEW), late = await proof(old, "a late one");
-    const middle = github.image(MIDDLE, { layers: ["a", "c"] }); await proof(middle, "record of the one between", MIDDLE);
-    assert.equal(await all(way(), then, seen, new Set(), MINUTE, tell), 0);
-    assert.deepEqual((await store.registry.attached(REPO, next)).map(d => d.digest), [record]);
-    assert.ok((await store.registry.attached(REPO, old)).some(d => d.digest === late), "a new proof of an old image still comes");
-    await assert.rejects(store.registry.document(NEW, next), /404/, "our store knows the app's name only");
-    assert.deepEqual(said, [`${REPO}@${old}: the image and 1 proofs`, `${NEW}@${next}: the image and 1 proofs, as ${REPO}`, `${MIDDLE}@${middle}: the image and 1 proofs, as ${REPO}`, `${REPO}@${old}: 1 proofs`]);
+  test("A new image of refunds", async () => {
+    const seen: Seen = new Map(), digest = github.image(FROM, { layers: ["a"] }), record = await proof(digest, "record", FROM);
+    assert.equal(await all(way(), lines, seen, new Set(), 0, tell), 0);
+    const late = await proof(digest, "a late one", FROM);
+    assert.equal(await all(way(), lines, seen, new Set(), MINUTE, tell), 0);
+    assert.deepEqual((await store.registry.attached(REPO, digest)).map(d => d.digest).sort(), [record, late].sort());
+    await assert.rejects(store.registry.document(FROM, digest), /404/, "our store knows the app's name only");
+    assert.deepEqual(said, [`${FROM}@${digest}: the image and 1 proofs, as ${REPO}`, `${FROM}@${digest}: 1 proofs, as ${REPO}`]);
   });
-  test("the same image under both names keeps the proofs of both", async () => {
-    const old = github.image(REPO, { layers: ["a"] }), same = github.image(NEW, { layers: ["a"] });
-    assert.equal(old, same);
-    const proofs = [await proof(old, "record"), await proof(same, "another record", NEW)];
-    assert.equal(await all(way(), then, new Map(), new Set(), 0, tell), 0);
-    assert.deepEqual((await store.registry.attached(REPO, old)).map(d => d.digest).sort(), proofs.sort());
-  });
-  test("a name without an image is said once and is nothing bad, and everything else goes on", async () => {
+  test("an app without an image is said once and is nothing bad, and everything else goes on", async () => {
     // GitHub refuses a pass for a package that is not there.
-    const tags = github.registry.tags.bind(github.registry), empty = new Set<string>(), seen: Seen = new Map(), old = github.image(REPO, { layers: ["a"] });
-    github.registry.tags = async repo => { if (repo !== REPO) throw new Error(`no token for ${repo}: 403`); return tags(repo); };
-    await proof(old, "record");
-    for (const now of [0, MINUTE, 2 * MINUTE]) { assert.equal(await all(way(), then, seen, empty, now, tell), 0); assert.equal(seen.size, 1, "the old image waited for the next round"); }
-    assert.deepEqual(said, [`${NEW}: no image yet`, `${MIDDLE}: no image yet`, `${REPO}@${old}: the image and 1 proofs`]);
+    const tags = github.registry.tags.bind(github.registry), empty = new Set<string>(), seen: Seen = new Map(), digest = github.image(FROM, { layers: ["a"] });
+    github.registry.tags = async repo => { if (repo !== FROM) throw new Error(`no token for ${repo}: 403`); return tags(repo); };
+    await proof(digest, "record", FROM);
+    for (const now of [0, MINUTE, 2 * MINUTE]) { assert.equal(await all(way(), lines, seen, empty, now, tell), 0); assert.equal(seen.size, 1, "the image waited for the next round"); }
+    assert.deepEqual(said, [`${EMPTY}: no image yet`, `${FROM}@${digest}: the image and 1 proofs, as ${REPO}`]);
     // A line that is cut is something bad, each time. And it is no word about whether an image is there.
     const nobody = github.registry.tags; github.registry.tags = async () => { throw new Error("fetch failed"); };
     const other = new Set<string>(); said = [];
-    for (const now of [3 * MINUTE, 4 * MINUTE]) assert.equal(await all(way(), then, seen, other, now, tell), 3);
+    for (const now of [3 * MINUTE, 4 * MINUTE]) assert.equal(await all(way(), lines, seen, other, now, tell), 2);
     github.registry.tags = nobody;
-    assert.equal(await all(way(), then, seen, other, 5 * MINUTE, tell), 0);
-    assert.deepEqual(said, [...[1, 2].flatMap(() => [NEW, MIDDLE, REPO].map(repo => `${repo}: fetch failed`)), `${NEW}: no image yet`, `${MIDDLE}: no image yet`]);
+    assert.equal(await all(way(), lines, seen, other, 5 * MINUTE, tell), 0);
+    assert.deepEqual(said, [...[1, 2].flatMap(() => [EMPTY, FROM].map(repo => `${repo}: fetch failed`)), `${EMPTY}: no image yet`]);
   });
 });

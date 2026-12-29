@@ -1,7 +1,7 @@
 // node rules/render.ts <cluster>.json <folder with trusted_root.json and permit.pub> <out folder> <folder with build-versions.yaml and blocked.yaml> <the files of our own programs...>
 // Fills the templates for one cluster. What it can't read is an error, never left out.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { buildHome, componentTypes, longestName, ourThings, plain, programs, takenWords, tools } from "../words.js";
+import { componentTypes, longestName, ourThings, plain, programs, sharedBuild, takenWords, tools } from "../words.js";
 
 export type Values = {
   cluster: string; organisation: string; owner: string; store: string; environments: string[]; previews: boolean; onlyNamed: boolean;
@@ -13,8 +13,7 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/, VERSION = /^v\d+\.\d+\.\d+$/, NAME = /^[
 export function render(template: string, v: Values, trustedRoot: string, permitKey: string): string {
   const all = (list: string[], rule: RegExp, what: string): string[] => list.map(x => { if (!rule.test(x)) throw new Error(`${what}: "${x}" does not fit`); return x; });
   const cel = (list: string[]): string => `[${list.map(x => `'${x}'`).join(", ")}]`;
-  // Each version of the shared build signs with the name that its repository had then.
-  const builds = (list: string[], file: string): string => { if (list.length === 0) throw new Error("no allowed version"); return all(list, VERSION, "version").map(x => `${buildHome(x)}/.github/workflows/${file}@refs/tags/${x}`.replaceAll(".", "\\.")).join("|"); };
+  const builds = (list: string[], file: string): string => { if (list.length === 0) throw new Error("no allowed version"); return all(list, VERSION, "version").map(x => `${sharedBuild}/.github/workflows/${file}@refs/tags/${x}`.replaceAll(".", "\\.")).join("|"); };
   if (!/^\d+$/.test(v.owner)) throw new Error("owner is GitHub's number of the organisation");
   if (!/^[a-z0-9./-]+@sha256:[0-9a-f]{64}$/.test(v.look)) throw new Error("look: name and digest");
   if (!permitKey.startsWith("-----BEGIN PUBLIC KEY-----")) throw new Error("permit.pub is no public key");
@@ -37,7 +36,7 @@ export const lines = (text: string): string[] => text.split("\n").map(l => l.rep
 export function security(versions: string, blocked: string): Pick<Values, "appVersions" | "toolVersions" | "blocked"> {
   const line = (name: string): string[] => {
     const found = versions.match(new RegExp(`^${name}: *\\[([^\\]]*)\\] *(#.*)?$`, "m"));
-    if (!found) throw new Error(`build-versions.yaml has no line "${name}: [v1.0.0]"`);
+    if (!found) throw new Error(`build-versions.yaml has no line "${name}: [v1.3.0]"`);
     return found[1]!.split(",").map(x => x.trim()).filter(x => x !== "");
   };
   return { appVersions: line("app"), toolVersions: line("tool"), blocked: lines(blocked).map(l => l.match(/^- *(sha256:[0-9a-f]{64})$/)?.[1] ?? (() => { throw new Error(`blocked.yaml: "${l}" is no line like "- sha256:..."`); })()) };

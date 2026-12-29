@@ -1,9 +1,8 @@
 // Which images our store brings: the lines of stores/repositories.txt, and those of each app that `company-org` names.
-import { appOf, namesOf } from "../../words.js";
+import { appOf } from "../../words.js";
 import type { Line } from "./fill.ts";
 
-/** The apps in company-org/repositories.yaml. GitHub names an image after the repository that made it, our store after the app: whatever a repository is called, nothing in a cluster changes.
- *  `product-api-payments: checkout` brings what lies under every name that this repository has had (`namesOf`), all of it as payments: what was built then may have to start again.
+/** The apps in company-org/repositories.yaml. GitHub names an image after the repository that made it, our store after the app: `product-api-payments: checkout` brings what lies there as payments.
  *  An app has one repository. While `company-org` names two, nobody knows whose images are the right ones, so none comes. */
 export function apps(text: string, say: (line: string) => void): Line[] {
   const found: string[] = [], lines: Line[] = [];
@@ -17,8 +16,8 @@ export function apps(text: string, say: (line: string) => void): Line[] {
     const app = appOf(repository);
     if (!app) continue;
     const [first, second] = new Set(found.filter(name => appOf(name) === app));
-    if (second) { if (repository === first) say(`company-org names two repositories for ${app}, ${first} and ${second}, so nothing comes for it until one is left`); continue; }
-    for (const name of namesOf(repository)) lines.push({ from: `pavedroads/${name}`, to: `pavedroads/${app}` });
+    if (second) { if (repository === first) say(`company-org names two repositories for ${app}, ${first} and ${second}, so nothing comes for it until one is left`); }
+    else if (repository !== app) lines.push({ from: `pavedroads/${repository}`, to: `pavedroads/${app}` });
   }
   return lines;
 }

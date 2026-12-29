@@ -49,7 +49,8 @@ The demo runs in two virtual machines on one computer. On 25 December both stood
 - [One of the two open proofs fails] → `tasks.md` has a second way for each.
 - [Somebody holds the platform cluster] → they start nothing of their own, read no secret and delete no data, but they can stop every app, and change settings and doors.
 - [Somebody holds the computer, or may start containers on it] → they hold the keys too: its own chip, or a person, opens them at each start. A stolen disk alone opens none.
-- [Two repositories with one app in their names, such as `product-api-loyalty` and `product-web-loyalty`] → the last check takes both for loyalty. Only the six apps from before are known by GitHub's number too. But our store brings nothing of a repository that `company-org` does not name, and nothing for loyalty while `company-org` names two.
+- [Two repositories with one app in their names, such as `product-api-loyalty` and `product-web-loyalty`] → the last check takes both for loyalty. But our store brings nothing of a repository that `company-org` does not name, and nothing for loyalty while `company-org` names two.
+- [Somebody with an owner's rights gives the name of an app's repository to a new one] → the last check takes its images for that app. It compares the name of the repository, and not the number that GitHub gave it. In production each of them still needs a yes.
 - [GitHub or the computer is down] → no alarm in the demo. A lost disk takes the copies too.
 - [Ending an app in OpenRiti deletes its database] → the link has no right to. Production deletes it when its time is over.
 

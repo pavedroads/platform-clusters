@@ -1,8 +1,4 @@
-/** One of the six apps from before: what was built under this older name of its repository still starts. */
-type Before = 'before'
-/** Only an app by one of the two forms of before. The words know it, and nothing of it starts here. */
-type Bare = 'bare'
-export type Name = [name: string, app: string | undefined, form?: Before | Bare]
+export type Name = [name: string, app: string | undefined]
 
 const x = (letters: number) => 'x'.repeat(letters)
 /** Some eighty names that a repository can have, or that somebody would like it to have, each with the app that lives there. A person wrote the answers down, and no program: so a mistake in our words is one here too. */
@@ -10,9 +6,9 @@ export const NAMES: Name[] = [
   ['product-api-payments', 'payments'], ['product-web-merchant-app', 'merchant-app'], ['product-api-practice-letters', 'practice-letters'], ['product-api-loyalty', 'loyalty'], ['product-worker-mailer', 'mailer'], ['product-job-nightly', 'nightly'], ['product-custom-legacy', 'legacy'],
   // The app is called like a type, begins like one, or looks like something of ours and is not.
   ['product-api-api', 'api'], ['product-api-web-x', 'web-x'], ['product-web-api-payments', 'api-payments'], ['product-web-app', 'app'], ['product-web-product', 'product'], ['product-api-apple', 'apple'], ['product-api-products', 'products'], ['product-api-a', 'a'], ['product-api-practice', 'practice'], ['product-api-payments-pr-12', 'payments-pr-12'], [`product-api-${x(20)}`, x(20)],
-  // The two forms of before. These names go when nothing in production was signed under them any more.
-  ['app-web-merchant-app', 'merchant-app', 'before'], ['payments', 'payments', 'before'],
-  ['app-web-product', 'product', 'bare'], ['app-worker-mailer', 'mailer', 'bare'], ['loyalty', 'loyalty', 'bare'], ['product', 'product', 'bare'], ['products-api-pay', 'products-api-pay', 'bare'], ['practice-owen', 'practice-owen', 'bare'], ['payments-api', 'payments-api', 'bare'], ['my-app-api-payments', 'my-app-api-payments', 'bare'], ['my-product-api-pay', 'my-product-api-pay', 'bare'],
+  // Only the name of an app, or another word in front.
+  ['app-web-merchant-app', undefined], ['payments', undefined],
+  ['app-web-product', undefined], ['app-worker-mailer', undefined], ['loyalty', undefined], ['product', undefined], ['products-api-pay', undefined], ['practice-owen', undefined], ['payments-api', undefined], ['my-app-api-payments', undefined], ['my-product-api-pay', undefined],
   // No type, or none of ours.
   ['product-foo-payments', undefined], ['product-apis-payments', undefined], ['product-payments', undefined], ['product--payments', undefined], ['product-practice-api-x', undefined], ['app-foo-payments', undefined], ['app-payments', undefined], ['app--payments', undefined],
   // Nothing behind the type.
