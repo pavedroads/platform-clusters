@@ -2,4 +2,4 @@
 # path                                source                                         commit   SHA-256
 stores/filler/registry.ts             platform-workflows/lock/registry.ts            d6fe9ce  90cb720e2364433cb3fac8f14a3588e906ad6f24e555fc5c8136724373d2cd00
 stores/filler/test/fake-registry.ts   platform-workflows/lock/test/fake-registry.ts  d6fe9ce  9fb7cbdbb51d20dff122b1478b2d7610f395aa58fa97fbd8f408371a2267876d
-words.js                              company-specs/words.js                         df7db1a  680dfa381789c9ad76de7467dc243575ab5de50a032e3c3fd1569398a0a6f800
+words.js                              company-specs/words.js                         b1c63fa  f0612d27e9e22c8c071676d672fdf5b439c0dc358a3e77174c3f9c5425593fce

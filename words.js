@@ -69,33 +69,23 @@ export const takenEndings = /** @type {const} */ (['-next', '-rw', '-ro', '-r'])
 /** Can no app be called so? It is a word, a repository or a program of ours, or begins like a repository. @param {string} name */
 export const isTakenForApps = name => [...takenWords, ...tools, ...plain, ...ourThings, ...programs].includes(name) || /^(team|product|app|company|platform|security)-/.test(name)
 
-/** The repository of the shared build, whose name stands in each of its signatures. Up to v1.1.0 it was called workflows, and what those versions signed still runs. @param {string} version */
-export const buildHome = version => (/^v1\.[01]\.\d+$/.test(version) ? 'workflows' : 'platform-workflows')
+/** The repository of the shared build. Its name stands in each of its signatures. */
+export const sharedBuild = 'platform-workflows'
 
 /** The repository of an app: product-api-payments. @param {string} type one of componentTypes: what the app was made as, for good @param {string} app */
 export const appRepository = (type, app) => `product-${type}-${app}`
-/** What stands before the app in the name of its repository. Up to 25 December 2026 it was app-<type>-, and before that nothing. What was built then still runs. */
-const front = new RegExp(`^(?:product|app)-(${componentTypes.join('|')})-(?=.)`)
+/** What stands before the app in the name of its repository. */
+const front = new RegExp(`^product-(?:${componentTypes.join('|')})-(?=.)`)
 /**
- * The app that lives in a repository: payments for product-api-payments, and for each name that the repository had before.
- * Nothing for a repository of ours, and nothing for a name that no app can have: product-api-pave is not the app pave. @param {string} repository @returns {string | undefined}
+ * The app that a name means: payments for payments, and for its repository, product-api-payments.
+ * Nothing for a repository of ours, and nothing for a name that no app can have: product-api-pave is not the app pave. @param {string} name @returns {string | undefined}
  */
-export function appOf(repository) {
-  const app = withoutFront(repository)
+export function appOf(name) {
+  const app = withoutFront(name)
   return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(app) && app.length <= longestName && !isTakenForApps(app) ? app : undefined
 }
 /** The name behind the front, also a wrong one: `appOf` says whether an app can be called so. @param {string} repository */
 export function withoutFront(repository) { return repository.replace(front, '') }
-
-/**
- * Every name that the repository of an app has had, the newest first, such as product-api-payments. An image, a signature or
- * a record from before carries an older one, and nobody else ever gets it. Only for what is there already: whatever is made now has the first name.
- * @param {string} repository @returns {string[]}
- */
-export function namesOf(repository) {
-  const type = front.exec(repository)?.[1], app = appOf(repository)
-  return type && app ? [appRepository(type, app), `app-${type}-${app}`, app] : [repository]
-}
 
 // ---------------------------------------------------------------- addresses
 

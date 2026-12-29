@@ -2,10 +2,10 @@
 // Nothing here is weaker than the real thing: the program of the clusters looks at every signature, only that it trusts our keys instead of Sigstore's.
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import { MANIFEST, EMPTY, BUNDLE, asDocument, type Registry } from '../stores/filler/registry.ts'
-import { buildHome } from '../words.js'
+import { sharedBuild } from '../words.js'
 
 /** What GitHub knows about one run. Whatever is left out is as in a build of `main` by our shared build. */
-export type Run = { repository: string, number?: string, ref?: string, trigger?: string, owner?: string, signer?: string, runner?: string, says?: { repository?: string, ref?: string } }
+export type Run = { repository: string, ref?: string, trigger?: string, owner?: string, signer?: string, runner?: string, says?: { repository?: string, ref?: string } }
 
 const BUILD_RECORD = 'https://slsa.dev/provenance/v1'
 export type Said = { type: string, predicate: object }
@@ -35,8 +35,8 @@ const certificate = (wants: Wants) => { const inner = body(wants); return list(i
 
 const ISSUER = 'https://token.actions.githubusercontent.com', GITHUB = 'https://github.com/'
 export const OWNER = '372887418', NUMBER = '1106600017'
-/** How a version of our shared build signs: with the name that its repository had then. */
-export const sharedBuild = (version: string, home = buildHome(version), file = 'app.yml') => `${GITHUB}pavedroads/${home}/.github/workflows/${file}@refs/tags/${version}`
+/** How a version of our shared build signs. */
+export const signerOf = (version: string, home = sharedBuild, file = 'app.yml') => `${GITHUB}pavedroads/${home}/.github/workflows/${file}@refs/tags/${version}`
 
 /** A signer with fresh keys. `root` is what the last check has to trust, in the form of rules/trust/trusted_root.json. */
 export function github(version: string) {
@@ -48,10 +48,10 @@ export function github(version: string) {
   let line = 1000
 
   /** The certificate of one run: ten minutes long, with everything GitHub says about the run, and the mark of the log of certificates. */
-  const forRun = ({ repository, number = NUMBER, ref = 'refs/heads/main', trigger = 'push', owner = OWNER, signer = sharedBuild(version), runner = 'github-hosted' }: Run, key: KeyObject): Buffer => {
+  const forRun = ({ repository, ref = 'refs/heads/main', trigger = 'push', owner = OWNER, signer = signerOf(version), runner = 'github-hosted' }: Run, key: KeyObject): Buffer => {
     const home = `${GITHUB}${repository}`, ci = `${home}/.github/workflows/ci.yml@${ref}`, commit = sha256(repository).toString('hex').slice(0, 40), organisation = repository.split('/')[0]!
     const old: [number, string][] = [[1, ISSUER], [2, trigger], [3, commit], [4, 'ci'], [5, repository], [6, ref]]
-    const fields: [number, string][] = [[8, ISSUER], [9, signer], [10, commit], [11, runner], [12, home], [13, commit], [14, ref], [15, number], [16, GITHUB + organisation], [17, owner], [18, ci], [19, commit], [20, trigger], [21, `${home}/actions/runs/1/attempts/1`], [22, 'public']]
+    const fields: [number, string][] = [[8, ISSUER], [9, signer], [10, commit], [11, runner], [12, home], [13, commit], [14, ref], [15, NUMBER], [16, GITHUB + organisation], [17, owner], [18, ci], [19, commit], [20, trigger], [21, `${home}/actions/runs/1/attempts/1`], [22, 'public']]
     const extensions = [extension('2.5.29.15', der(0x03, Buffer.from([7, 0x80])), true), signsCode, extension('2.5.29.17', list(der(0x86, Buffer.from(signer))), true),
       ...old.map(([n, text]) => extension(`1.3.6.1.4.1.57264.1.${n}`, Buffer.from(text))), ...fields.map(([n, text]) => extension(`1.3.6.1.4.1.57264.1.${n}`, utf8(text)))]
     const wants = { by: { name: MIDDLE, key: middle.privateKey }, key, from: now - 60, until: now + 540, extensions }, inner = body(wants)
@@ -64,15 +64,15 @@ export function github(version: string) {
 
   /** The build record of an image, signed and written into the log, as one file. `says` is for a record whose text says something else than its certificate. `other` is another statement in its place. */
   const record = (digest: string, run: Run, other?: Said): string => {
-    const own = keys('P-256'), leaf = forRun(run, own.publicKey), { repository, number = NUMBER, ref = 'refs/heads/main', trigger = 'push', owner = OWNER, says = {} } = run
+    const own = keys('P-256'), leaf = forRun(run, own.publicKey), { repository, ref = 'refs/heads/main', trigger = 'push', owner = OWNER, says = {} } = run
     const statement = JSON.stringify({
       _type: 'https://in-toto.io/Statement/v1', subject: [{ name: `ghcr.io/${repository}`, digest: { sha256: digest.slice(7) } }], predicateType: other?.type ?? BUILD_RECORD,
       predicate: other?.predicate ?? {
         buildDefinition: {
           buildType: 'https://actions.github.io/buildtypes/workflow/v1', externalParameters: { workflow: { ref: says.ref ?? ref, repository: GITHUB + (says.repository ?? repository), path: '.github/workflows/ci.yml' } },
-          internalParameters: { github: { event_name: trigger, repository_id: number, repository_owner_id: owner, runner_environment: 'github-hosted' } }
+          internalParameters: { github: { event_name: trigger, repository_id: NUMBER, repository_owner_id: owner, runner_environment: 'github-hosted' } }
         },
-        runDetails: { builder: { id: sharedBuild(version) }, metadata: { invocationId: `${GITHUB}${repository}/actions/runs/1/attempts/1` } }
+        runDetails: { builder: { id: signerOf(version) }, metadata: { invocationId: `${GITHUB}${repository}/actions/runs/1/attempts/1` } }
       }
     })
     const type = 'application/vnd.in-toto+json', sig = base64(sign('sha256', Buffer.from(`DSSEv1 ${type.length} ${type} ${Buffer.byteLength(statement)} ${statement}`), own.privateKey)), envelope = { payload: base64(statement), payloadType: type, signatures: [{ sig }] }
