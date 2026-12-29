@@ -28,8 +28,8 @@ const start = (image: string, container: object = {}, spec: object = {}): { ok: 
   },
 });
 const app = (image: Name): string => it.images[image]?.includes("/") ? it.images[image] : `${STORE}/${it.app}@${it.images[image]}`;
-const add = (image: string): { ok: boolean; said: string } => kubectl(["patch", "pod", it.running, "--subresource=ephemeralcontainers", "--type=strategic", "--dry-run=server", "--patch-file=/dev/stdin"],
-  { spec: { ephemeralContainers: [{ name: "look-1", image, targetContainerName: "main", ...safe }] } });
+const add = (image: string): { ok: boolean; said: string } => kubectl(["patch", "pod", it.running, "--subresource=ephemeralcontainers", "--type=strategic", "--dry-run=server",
+  "--patch", JSON.stringify({ spec: { ephemeralContainers: [{ name: "look-1", image, targetContainerName: "main", ...safe }] } })]);
 
 const passAt = { volumeMounts: [{ name: "passes", mountPath: "/run/passes", readOnly: true }] };
 const passFor = (audience?: string): object => ({ automountServiceAccountToken: false, volumes: [{ name: "passes", projected: { sources: [{ serviceAccountToken: { path: "payments", expirationSeconds: 3600, ...(audience ? { audience } : {}) } }] } }] });
